@@ -59,14 +59,21 @@ interface FbSdk {
 }
 type FbWindow = Window & { FB?: FbSdk; fbAsyncInit?: () => void };
 
-/** Permissions for Messenger + Instagram messaging via a Page. */
+/**
+ * Permissions for Messenger + Instagram messaging via a Page, plus the
+ * comment permissions comment automations need (reading comments,
+ * replying publicly, private replies).
+ */
 const LOGIN_SCOPES = [
   'pages_show_list',
   'pages_messaging',
   'pages_manage_metadata',
   'pages_read_engagement',
+  'pages_read_user_content',
+  'pages_manage_engagement',
   'instagram_basic',
   'instagram_manage_messages',
+  'instagram_manage_comments',
   'business_management',
 ].join(',');
 

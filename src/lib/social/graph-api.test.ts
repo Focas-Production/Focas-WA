@@ -2,9 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   GraphApiError,
+  checkInstagramFollows,
   interactiveToQuickReplies,
   isOutsideWindowError,
+  isTransientGraphError,
+  listSocialPosts,
+  replyToComment,
+  sendPrivateReply,
   sendSocialMessage,
+  subscribePageToApp,
 } from './graph-api'
 
 function jsonResponse(body: unknown, status = 200) {
@@ -122,5 +128,98 @@ describe('sendSocialMessage', () => {
       }),
     ).rejects.toThrow('bad token')
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('comment automation Graph calls', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('replies under an Instagram comment via /replies and a Facebook one via /comments', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ id: 'reply_1' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      replyToComment({ channel: 'instagram', commentId: 'C1', pageAccessToken: 'T', message: 'Check DMs' }),
+    ).resolves.toEqual({ id: 'reply_1' })
+    await replyToComment({ channel: 'messenger', commentId: 'C2', pageAccessToken: 'T', message: 'Hi' })
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/C1\/replies$/)
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ message: 'Check DMs' })
+    expect(fetchMock.mock.calls[1][0]).toMatch(/\/C2\/comments$/)
+  })
+
+  it('sends a private reply by comment id with a quick-reply button', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ message_id: 'm_9', recipient_id: 'IGSID' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await sendPrivateReply({
+      pageId: 'PAGE',
+      pageAccessToken: 'T',
+      commentId: 'C1',
+      text: 'Hey!',
+      quickReplies: [{ title: 'Send me the link please', payload: 'CA1:x' }],
+    })
+
+    expect(res).toEqual({ messageId: 'm_9', recipientId: 'IGSID' })
+    expect(fetchMock.mock.calls[0][0]).toContain('/PAGE/messages')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      recipient: { comment_id: 'C1' },
+      message: {
+        text: 'Hey!',
+        quick_replies: [{ content_type: 'text', title: 'Send me the link ple', payload: 'CA1:x' }],
+      },
+    })
+  })
+
+  it('classifies transient vs permanent errors', () => {
+    expect(isTransientGraphError(new GraphApiError('throttled', 400, 4))).toBe(true)
+    expect(isTransientGraphError(new GraphApiError('bucket', 400, 80002))).toBe(true)
+    expect(isTransientGraphError(new GraphApiError('down', 503))).toBe(true)
+    expect(isTransientGraphError(new TypeError('fetch failed'))).toBe(true)
+    expect(isTransientGraphError(new GraphApiError('perm', 400, 10))).toBe(false)
+    expect(isTransientGraphError(new GraphApiError('bad param', 400, 100))).toBe(false)
+  })
+
+  it('falls back to messaging fields when the feed subscription is refused', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: { message: 'no feed', code: 200 } }, 403))
+      .mockResolvedValueOnce(jsonResponse({ success: true }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(subscribePageToApp({ pageId: 'PAGE', pageAccessToken: 'T' })).resolves.toEqual({
+      feedSubscribed: false,
+    })
+    expect(fetchMock.mock.calls[0][0]).toContain(',feed')
+    expect(fetchMock.mock.calls[1][0]).not.toContain('feed')
+  })
+
+  it('reports follow status and fails open to null', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ is_user_follow_business: false })))
+    await expect(checkInstagramFollows({ igsid: 'U', pageAccessToken: 'T' })).resolves.toBe(false)
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ error: { message: 'nope', code: 100 } }, 400)))
+    await expect(checkInstagramFollows({ igsid: 'U', pageAccessToken: 'T' })).resolves.toBeNull()
+  })
+
+  it('normalizes Instagram media for the post picker', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          data: [
+            { id: '1', caption: 'Reel', media_type: 'VIDEO', media_product_type: 'REELS', media_url: 'v.mp4', thumbnail_url: 't.jpg' },
+            { id: '2', media_type: 'IMAGE', media_url: 'i.jpg' },
+          ],
+          paging: { cursors: { after: 'CUR' }, next: 'https://graph/next' },
+        }),
+      ),
+    )
+    const res = await listSocialPosts({ channel: 'instagram', externalId: 'IG', pageAccessToken: 'T' })
+    expect(res.nextCursor).toBe('CUR')
+    expect(res.posts.map((p) => [p.id, p.media_type, p.thumbnail_url])).toEqual([
+      ['1', 'REEL', 't.jpg'],
+      ['2', 'IMAGE', 'i.jpg'],
+    ])
   })
 })

@@ -1,17 +1,30 @@
 import { NextResponse, after } from 'next/server'
 
 import { supabaseAdmin } from '@/lib/flows/admin-client'
-import { decrypt } from '@/lib/whatsapp/encryption'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { findMessageIdByWamid } from '@/lib/whatsapp/wamid'
-import { isUniqueViolation } from '@/lib/contacts/dedupe'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
-import { fetchSocialProfile, type SocialChannelKind } from '@/lib/social/graph-api'
+import type { SocialChannelKind } from '@/lib/social/graph-api'
 import { rehostSocialMedia, rehostSocialMediaDetailed } from '@/lib/social/media'
-import { SOCIAL_CHANNEL_LABEL } from '@/lib/social/send'
+import {
+  CHANNEL_ROW_COLUMNS,
+  findContact,
+  findConversation,
+  findOrCreateContact,
+  findOrCreateConversation,
+  ownerUserId,
+  type ChannelRow,
+} from '@/lib/social/identity'
+import {
+  handleCommentAutomationTap,
+  isCommentAutomationPayload,
+  processCommentChange,
+  type SocialChange,
+} from '@/lib/comment-automations/engine'
+import { parseCommentChange } from '@/lib/comment-automations/match'
 
 // ============================================================
 // Instagram Direct + Facebook Messenger webhook receiver.
@@ -90,17 +103,13 @@ interface SocialMessagingEvent {
 
 interface SocialWebhookBody {
   object?: string
-  entry?: Array<{ id: string; time?: number; messaging?: SocialMessagingEvent[] }>
-}
-
-interface ChannelRow {
-  id: string
-  account_id: string
-  created_by: string | null
-  channel: SocialChannelKind
-  external_id: string
-  page_id: string
-  page_access_token: string
+  entry?: Array<{
+    id: string
+    time?: number
+    messaging?: SocialMessagingEvent[]
+    // Instagram `comments` / Page `feed` field changes.
+    changes?: SocialChange[]
+  }>
 }
 
 // GET — webhook verification handshake.
@@ -154,11 +163,14 @@ async function processSocialWebhook(body: SocialWebhookBody) {
   if (!channel || !body.entry) return
 
   for (const entry of body.entry) {
-    if (!entry.messaging?.length) continue
+    // `feed` also carries likes, reactions and new posts — drop anything
+    // that isn't a new comment before spending a DB lookup on it.
+    const commentChanges = (entry.changes ?? []).filter((c) => parseCommentChange(channel, c))
+    if (!entry.messaging?.length && !commentChanges.length) continue
 
     const { data: row } = await supabaseAdmin()
       .from('social_channels')
-      .select('id, account_id, created_by, channel, external_id, page_id, page_access_token')
+      .select(CHANNEL_ROW_COLUMNS)
       .eq('channel', channel)
       .eq('external_id', entry.id)
       .eq('status', 'connected')
@@ -168,11 +180,20 @@ async function processSocialWebhook(body: SocialWebhookBody) {
       continue
     }
 
-    for (const event of entry.messaging) {
+    for (const event of entry.messaging ?? []) {
       try {
         await processEvent(row as ChannelRow, event)
       } catch (err) {
         console.error('[social webhook] event failed:', err)
+      }
+    }
+
+    // Comments on posts → comment automations.
+    for (const change of commentChanges) {
+      try {
+        await processCommentChange(row as ChannelRow, change)
+      } catch (err) {
+        console.error('[social webhook] comment change failed:', err)
       }
     }
   }
@@ -208,147 +229,6 @@ async function processEvent(row: ChannelRow, event: SocialMessagingEvent) {
   if (event.read) {
     await handleRead(row, customerId, event.read)
   }
-}
-
-// ------------------------------------------------------------
-// Contacts + conversations
-// ------------------------------------------------------------
-
-function idColumn(channel: SocialChannelKind) {
-  return channel === 'instagram' ? 'instagram_igsid' : 'messenger_psid'
-}
-
-/** The account user inserts are attributed to (NOT NULL user_id FKs). */
-async function ownerUserId(row: ChannelRow): Promise<string | null> {
-  if (row.created_by) return row.created_by
-  const { data } = await supabaseAdmin()
-    .from('accounts')
-    .select('owner_user_id')
-    .eq('id', row.account_id)
-    .maybeSingle()
-  return (data?.owner_user_id as string | undefined) ?? null
-}
-
-async function findContact(row: ChannelRow, customerId: string) {
-  const { data } = await supabaseAdmin()
-    .from('contacts')
-    .select('*')
-    .eq('account_id', row.account_id)
-    .eq(idColumn(row.channel), customerId)
-    .maybeSingle()
-  return data
-}
-
-/** Placeholder name used when Meta withheld the profile. */
-function fallbackContactName(channel: SocialChannelKind) {
-  return `${SOCIAL_CHANNEL_LABEL[channel]} user`
-}
-
-async function findOrCreateContact(row: ChannelRow, customerId: string, userId: string) {
-  const pageToken = decrypt(row.page_access_token)
-  const lookupProfile = () =>
-    fetchSocialProfile({
-      channel: row.channel,
-      userId: customerId,
-      pageAccessToken: pageToken,
-      pageId: row.page_id,
-    })
-
-  const existing = await findContact(row, customerId)
-  if (existing) {
-    // Created while Meta withheld the profile — try again for a real name.
-    if (!existing.name || existing.name === fallbackContactName(row.channel)) {
-      const retry = await lookupProfile()
-      if (retry.name) {
-        await supabaseAdmin()
-          .from('contacts')
-          .update({ name: retry.name, updated_at: new Date().toISOString() })
-          .eq('id', existing.id)
-        existing.name = retry.name
-      }
-    }
-    return { contact: existing, wasCreated: false }
-  }
-
-  const profile = await lookupProfile()
-  const avatarUrl = profile.pictureUrl
-    ? await rehostSocialMedia(supabaseAdmin(), row.account_id, profile.pictureUrl, `avatar-${customerId}`)
-    : null
-  const fallbackName = profile.username
-    ? `@${profile.username}`
-    : fallbackContactName(row.channel)
-
-  const { data: created, error } = await supabaseAdmin()
-    .from('contacts')
-    .insert({
-      account_id: row.account_id,
-      user_id: userId,
-      // No phone on these channels; '' is excluded from phone dedup (022).
-      phone: '',
-      name: profile.name || fallbackName,
-      avatar_url: avatarUrl,
-      [idColumn(row.channel)]: customerId,
-      instagram_username: row.channel === 'instagram' ? profile.username : null,
-    })
-    .select()
-    .single()
-
-  if (error) {
-    if (isUniqueViolation(error)) {
-      const raced = await findContact(row, customerId)
-      if (raced) return { contact: raced, wasCreated: false }
-    }
-    console.error('[social webhook] contact create failed:', error)
-    return null
-  }
-  return { contact: created, wasCreated: true }
-}
-
-async function findConversation(row: ChannelRow, contactId: string) {
-  const { data } = await supabaseAdmin()
-    .from('conversations')
-    .select('*')
-    .eq('account_id', row.account_id)
-    .eq('contact_id', contactId)
-    .eq('channel', row.channel)
-    .order('created_at', { ascending: true })
-    .limit(1)
-  return data?.[0] ?? null
-}
-
-async function findOrCreateConversation(row: ChannelRow, contactId: string, userId: string) {
-  const existing = await findConversation(row, contactId)
-  if (existing) {
-    if (existing.social_channel_id !== row.id) {
-      await supabaseAdmin()
-        .from('conversations')
-        .update({ social_channel_id: row.id })
-        .eq('id', existing.id)
-    }
-    return { conversation: existing, created: false }
-  }
-
-  const { data: created, error } = await supabaseAdmin()
-    .from('conversations')
-    .insert({
-      account_id: row.account_id,
-      user_id: userId,
-      contact_id: contactId,
-      channel: row.channel,
-      social_channel_id: row.id,
-    })
-    .select()
-    .single()
-
-  if (error) {
-    if (isUniqueViolation(error)) {
-      const raced = await findConversation(row, contactId)
-      if (raced) return { conversation: raced, created: false }
-    }
-    console.error('[social webhook] conversation create failed:', error)
-    return null
-  }
-  return { conversation: created, created: true }
 }
 
 // ------------------------------------------------------------
@@ -625,6 +505,41 @@ async function handleInbound(row: ChannelRow, customerId: string, event: SocialM
 
   // ---- Same bot pipeline as the WhatsApp webhook ----
   const inboundText = parts.map((p) => p.contentText).filter(Boolean).join('\n')
+
+  // Button tap on a comment-automation DM. That engine owns the reply
+  // (link / follow gate), so flows, automations and the AI stay out of
+  // it — otherwise a "first message" welcome would pile onto the link.
+  if (interactiveReplyId && isCommentAutomationPayload(interactiveReplyId)) {
+    try {
+      await handleCommentAutomationTap({
+        row,
+        contactId: contact.id,
+        conversationId: conversation.id,
+        recipientId: customerId,
+        payload: interactiveReplyId,
+      })
+    } catch (err) {
+      console.error('[social webhook] comment automation tap failed:', err)
+    }
+    await dispatchWebhookEvent(db, row.account_id, 'message.received', {
+      conversation_id: conversation.id,
+      contact_id: contact.id,
+      channel: row.channel,
+      whatsapp_message_id: mid,
+      content_type: parts[0].contentType,
+      text: inboundText || null,
+      phone: contact.phone || null,
+      channel_user_id: customerId,
+      instagram_username: contact.instagram_username ?? null,
+      sender_name: contact.name,
+      contact_name: contact.name,
+      timestamp: createdAt,
+      media_url: null,
+      interactive_reply: { type: 'quick_reply', id: interactiveReplyId, title: inboundText, description: null },
+      reply_to_whatsapp_message_id: null,
+    })
+    return
+  }
 
   const flowResult = await dispatchInboundToFlows({
     accountId: row.account_id,

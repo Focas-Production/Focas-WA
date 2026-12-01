@@ -11,6 +11,31 @@ and polish.
 
 ## [Unreleased]
 
+### Comment automations (Instagram & Facebook comment → DM)
+
+> **Migration required:** apply `supabase/migrations/054_comment_automations.sql`.
+> Then **reconnect** your Page in *Settings → Instagram & Messenger* so
+> the new comment permissions are granted, and subscribe the Instagram
+> `comments` webhook field in the Meta dashboard (see
+> `docs/instagram-messenger.md`). Retries run inside the existing
+> `/api/automations/cron`; no new cron is needed.
+
+- New **Comment Automations** page. When someone comments on an
+  Instagram post/reel or a Facebook Page post (any post or chosen ones,
+  any comment or keywords, with exclude words), reply publicly under the
+  comment (random pick from up to 10 variations) and send them a private
+  DM.
+- The DM can carry a button; the link message goes out on tap. On
+  Instagram an optional **follow gate** checks the person follows the
+  account first.
+- Commenters become contacts, the DM appears in their inbox thread, and
+  chosen tags are applied (running "Tag Added" automations).
+- Once per person per post, duplicate-safe against Meta redeliveries,
+  never replies to the account's own comments, and retries throttled /
+  failed Meta calls with backoff.
+- Per-rule stats (matched, replies, DMs, taps, links) and an activity
+  log with links to each post and conversation.
+
 ### Storage & database cost savings
 
 > **Migration required:** apply `supabase/migrations/053_storage_retention.sql`,

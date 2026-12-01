@@ -25,6 +25,7 @@
     "pipelines": "Pipelines",
     "broadcasts": "Broadcasts",
     "automations": "Automations",
+    "commentAutomations": "Comment Automations",
     "flows": "Flows",
     "aiAgents": "AI Agents",
     "settings": "Settings",
@@ -2263,5 +2264,259 @@
     "message": "Wallet balance is {balance}, below {threshold}. Template messages stop sending when it runs out.",
     "topUp": "Add money",
     "dismiss": "Dismiss"
+  },
+  "CommentAutomations": {
+    "list": {
+      "title": "Comment Automations",
+      "subtitle": "Auto-reply to Instagram and Facebook comments and turn commenters into DM conversations.",
+      "create": "New automation",
+      "loadError": "Failed to load comment automations",
+      "retry": "Retry",
+      "connectTitle": "Connect Instagram or a Facebook Page first",
+      "connectDesc": "Comment automations run on the accounts connected in Settings → Instagram & Messenger.",
+      "connect": "Connect",
+      "stats": {
+        "matched": "Comments matched",
+        "replies": "Public replies",
+        "dms": "DMs sent",
+        "ofMatched": "{pct} of matched comments",
+        "taps": "Button taps",
+        "tapRate": "{pct} tap rate"
+      },
+      "emptyTitle": "Turn comments into conversations",
+      "emptyDesc": "When someone comments a keyword on your post, reply publicly and send them a DM automatically — like ManyChat, right inside your inbox.",
+      "how": {
+        "comment": "They comment",
+        "commentDesc": "Someone comments “LINK” on your post or reel.",
+        "dm": "You reply & DM",
+        "dmDesc": "A public reply under the comment, and a private DM with a button.",
+        "tap": "They tap, you deliver",
+        "tapDesc": "The tap opens the chat — send the link, and the lead lands in your inbox."
+      },
+      "colName": "Name",
+      "colTrigger": "Trigger",
+      "colStatus": "Status",
+      "colMatched": "Matched",
+      "colDms": "DMs",
+      "colTaps": "Taps",
+      "colLast": "Last triggered",
+      "colActions": "Actions",
+      "disconnected": "Channel disconnected",
+      "anyPost": "Any post",
+      "anyComment": "Any comment",
+      "pause": "Pause",
+      "activate": "Activate",
+      "on": "On",
+      "off": "Off",
+      "never": "Never",
+      "edit": "Edit",
+      "activity": "Activity",
+      "delete": "Delete",
+      "cancel": "Cancel",
+      "deleteTitle": "Delete comment automation?",
+      "deleteDesc": "“{name}” and its activity log will be permanently deleted.",
+      "toasts": {
+        "updateError": "Could not update the automation",
+        "activated": "Automation is live",
+        "paused": "Automation paused",
+        "deleteError": "Could not delete the automation",
+        "deleted": "Automation deleted"
+      }
+    },
+    "picker": {
+      "loadError": "Could not load posts",
+      "selected": "{count, plural, =0 {No posts selected} =1 {1 post selected} other {# posts selected}}",
+      "refresh": "Refresh",
+      "empty": "No posts found on this account yet.",
+      "loadMore": "Load more"
+    },
+    "preview": {
+      "comments": "Comments",
+      "sampleComment": "Love this! 😍",
+      "noPublicReply": "No public reply",
+      "dm": "Direct message",
+      "noDm": "No DM — public reply only",
+      "emptyDm": "Write your DM message",
+      "followCheck": "Checks they follow you before sending",
+      "emptyLink": "Add the message to send after the tap",
+      "sampleNote": "Preview uses a sample commenter, Jane Doe (@jane.doe)."
+    },
+    "editor": {
+      "newTitle": "New comment automation",
+      "editTitle": "Edit comment automation",
+      "subtitle": "Reply to comments and DM the people who leave them.",
+      "back": "Back",
+      "live": "Live",
+      "draft": "Draft",
+      "viewActivity": "View activity",
+      "loadError": "Could not load this automation",
+      "yourAccount": "your_account",
+      "name": "Automation name",
+      "namePlaceholder": "e.g. Summer sale — send link",
+      "where": {
+        "title": "Where",
+        "description": "Pick the account and the posts to watch.",
+        "account": "Account",
+        "noChannels": "No Instagram account or Facebook Page connected yet.",
+        "connect": "Connect one",
+        "instagram": "Instagram",
+        "facebook": "Facebook Page",
+        "posts": "Posts",
+        "specific": "Specific posts",
+        "any": "Any post",
+        "anyHint": "Runs on every post and reel, including ones you publish later. Rules for specific posts take priority."
+      },
+      "trigger": {
+        "title": "When someone comments",
+        "description": "Choose which comments start the automation.",
+        "keywords": "Specific keywords",
+        "anyComment": "Any comment",
+        "keywordsLabel": "Keywords",
+        "keywordsHint": "Matches whole words, ignoring case — “link” matches “Link please!” but not “linked”. Press Enter or comma to add.",
+        "keywordsPlaceholder": "e.g. link, price, info",
+        "excludeLabel": "Ignore comments containing",
+        "excludeHint": "Comments with any of these words are skipped.",
+        "excludePlaceholder": "e.g. scam, spam",
+        "includeReplies": "Also react to replies",
+        "includeRepliesHint": "By default only top-level comments trigger it, not replies in a thread."
+      },
+      "publicReply": {
+        "title": "Reply publicly",
+        "description": "Post a reply under the comment so others see you respond.",
+        "placeholder": "e.g. Sent you a DM 📩",
+        "remove": "Remove reply",
+        "add": "Add variation",
+        "hint": "One is picked at random for each comment — variations look less spammy. Personalize with {vars}."
+      },
+      "dm": {
+        "title": "Send a DM",
+        "description": "Message the commenter privately (Meta “private reply”).",
+        "text": "Opening message",
+        "textPlaceholder": "Hey {first}! Thanks for your comment 🙌 Tap below and I’ll send you the link.",
+        "button": "Button (recommended)",
+        "buttonHint": "A button gets more replies, and the tap opens Meta’s 24-hour messaging window. Leave empty to send everything at once.",
+        "buttonPlaceholder": "Send me the link",
+        "afterTap": "Sent after they tap the button",
+        "inlineLink": "Added to the opening message",
+        "linkText": "Message",
+        "linkTextPlaceholder": "Here you go! 👇",
+        "linkUrl": "Link (optional)",
+        "followGate": "Ask them to follow first",
+        "followGateHint": "Before sending the link, check they follow your account. If not, ask them to follow and tap again.",
+        "followGateNeedsButton": "Add a button to use the follow check.",
+        "followGateText": "Message if they don’t follow yet",
+        "followGateTextPlaceholder": "Almost there! Follow us, then tap the button below 👇",
+        "followGateButton": "Retry button",
+        "followGateButtonPlaceholder": "I’m following ✅",
+        "metaRules": "Meta allows one private reply per comment, within 7 days, and no further messages until the person replies — which is why the button matters."
+      },
+      "advanced": {
+        "title": "Rules & CRM",
+        "description": "Control repeats and organize your new leads.",
+        "oncePerUser": "Once per person per post",
+        "oncePerUserHint": "Someone commenting several times on the same post gets one reply and one DM.",
+        "tags": "Tag the contact",
+        "tagsHint": "Applied when the DM is sent. “Tag Added” automations run as usual.",
+        "noTags": "No tags yet — create them in Settings → Fields & tags."
+      },
+      "preview": "Preview",
+      "issues": {
+        "title": "Before going live",
+        "name": "Give the automation a name.",
+        "url": "The link must start with http:// or https://.",
+        "count": "{count, plural, =1 {1 thing to fix before going live} other {# things to fix before going live}}"
+      },
+      "saveDraft": "Save draft",
+      "saveChanges": "Save changes",
+      "activate": "Save & go live",
+      "toasts": {
+        "saved": "Saved",
+        "activated": "Automation is live",
+        "saveError": "Could not save the automation"
+      }
+    },
+    "presets": {
+      "title": "New comment automation",
+      "subtitle": "Start from a proven setup — you can change everything on the next screen.",
+      "link": {
+        "title": "Send a link by DM",
+        "description": "Someone comments a keyword → reply publicly and DM them a link after they tap a button.",
+        "name": "Send link on comment",
+        "keyword": "link",
+        "reply1": "Sent you a DM 📩",
+        "reply2": "Check your DMs! 🙌",
+        "reply3": "Just messaged you ✨",
+        "dm": "Hey {first}! Thanks for your comment 🙌 Tap below and I’ll send it over.",
+        "button": "Send me the link",
+        "linkText": "Here you go! 👇"
+      },
+      "follow": {
+        "title": "Grow followers",
+        "description": "Only send the reward to people who follow you — a follow-gate like ManyChat’s.",
+        "name": "Follow to unlock",
+        "keyword": "guide",
+        "reply1": "Check your DMs 📩",
+        "reply2": "Sent! Look in your inbox 🙌",
+        "dm": "Hey {first}! Your free guide is ready 🎁 Tap below to get it.",
+        "button": "Get my guide",
+        "linkText": "Here’s your guide — enjoy! 👇",
+        "gateText": "Almost there! Follow us first, then tap the button below to unlock it 👇",
+        "gateButton": "I’m following ✅"
+      },
+      "reply": {
+        "title": "Reply to every comment",
+        "description": "Boost engagement with a friendly public reply on every comment — no DM.",
+        "name": "Thank every commenter",
+        "reply1": "Thank you so much! 💛",
+        "reply2": "Appreciate you! 🙌",
+        "reply3": "So glad you like it ✨"
+      },
+      "blank": {
+        "title": "Start from scratch",
+        "description": "Build your own trigger, replies and DM."
+      }
+    },
+    "activity": {
+      "title": "Activity",
+      "back": "Back",
+      "refresh": "Refresh",
+      "loadError": "Could not load activity",
+      "empty": "No comments handled yet. Activity shows up here as soon as someone comments.",
+      "stats": {
+        "matched": "Comments matched",
+        "replies": "Public replies",
+        "dms": "DMs sent",
+        "taps": "Button taps",
+        "links": "Links delivered"
+      },
+      "status": {
+        "all": "All",
+        "completed": "Completed",
+        "partial": "Partial",
+        "failed": "Failed",
+        "retry": "Retrying",
+        "skipped": "Skipped",
+        "processing": "Processing"
+      },
+      "reasons": {
+        "already_engaged": "Already replied to this person on this post",
+        "automation_paused": "Automation was paused",
+        "channel_disconnected": "Channel was disconnected",
+        "automation_or_channel_removed": "Automation or channel removed"
+      },
+      "colWhen": "When",
+      "colComment": "Comment",
+      "colReply": "Reply",
+      "colDm": "DM",
+      "colTap": "Tapped",
+      "colLink": "Link",
+      "colStatus": "Status",
+      "unknownUser": "Unknown user",
+      "gateHits": "{count, plural, =1 {asked to follow once} other {asked to follow # times}}",
+      "retryAt": "Next try {time}",
+      "openPost": "Open post",
+      "openChat": "Open conversation",
+      "loadMore": "Load more"
+    }
   }
 }

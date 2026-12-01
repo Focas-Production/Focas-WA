@@ -183,12 +183,33 @@ const PAGE_WEBHOOK_FIELDS = [
  * Subscribe this app to the Page's webhooks. Required for Messenger
  * events, and for Instagram DMs on the linked account (Instagram's own
  * fields are subscribed once at the app level in the Meta dashboard).
+ *
+ * Also tries to add `feed` (Facebook Page post comments, used by
+ * comment automations). That field needs `pages_read_user_content` /
+ * `pages_manage_engagement` and the `feed` field enabled on the app's
+ * Page webhook, which older setups may lack — so a failure there falls
+ * back to the messaging fields alone instead of breaking the connect.
  */
-export async function subscribePageToApp(args: { pageId: string; pageAccessToken: string }) {
-  await graphRequest(
-    `/${encodeURIComponent(args.pageId)}/subscribed_apps?subscribed_fields=${PAGE_WEBHOOK_FIELDS.join(',')}`,
-    { method: 'POST', token: args.pageAccessToken },
-  )
+export async function subscribePageToApp(args: {
+  pageId: string
+  pageAccessToken: string
+}): Promise<{ feedSubscribed: boolean }> {
+  const subscribe = (fields: string[]) =>
+    graphRequest(
+      `/${encodeURIComponent(args.pageId)}/subscribed_apps?subscribed_fields=${fields.join(',')}`,
+      { method: 'POST', token: args.pageAccessToken },
+    )
+  try {
+    await subscribe([...PAGE_WEBHOOK_FIELDS, 'feed'])
+    return { feedSubscribed: true }
+  } catch (err) {
+    console.warn(
+      '[social] feed subscription refused, subscribing messaging fields only:',
+      err instanceof Error ? err.message : err,
+    )
+    await subscribe(PAGE_WEBHOOK_FIELDS)
+    return { feedSubscribed: false }
+  }
 }
 
 export async function unsubscribePageFromApp(args: { pageId: string; pageAccessToken: string }) {
@@ -383,6 +404,192 @@ export async function sendSocialMessage(args: {
     throw new GraphApiError('Meta did not return a message id', 502)
   }
   return { messageId: res.message_id }
+}
+
+// ============================================================
+// Comments (comment automations)
+// ============================================================
+
+/**
+ * Meta errors worth retrying later: throttling (4, 17, 32, 613,
+ * 80002–80006 business-use-case limits), transient (1, 2), and 5xx /
+ * network failures. Everything else (permissions, invalid ids, comment
+ * deleted, "already replied") is permanent.
+ */
+export function isTransientGraphError(err: unknown): boolean {
+  if (err instanceof GraphApiError) {
+    if (err.status >= 500) return true
+    const code = err.code ?? -1
+    return [1, 2, 4, 17, 32, 341, 613].includes(code) || (code >= 80001 && code <= 80014)
+  }
+  // fetch() network failure / AbortSignal timeout.
+  return err instanceof TypeError || (err instanceof Error && err.name === 'TimeoutError')
+}
+
+/**
+ * Public reply under a comment. Instagram: POST /{ig-comment-id}/replies.
+ * Facebook: POST /{comment-id}/comments. Returns the new comment id.
+ */
+export async function replyToComment(args: {
+  channel: SocialChannelKind
+  commentId: string
+  pageAccessToken: string
+  message: string
+}): Promise<{ id: string }> {
+  const edge = args.channel === 'instagram' ? 'replies' : 'comments'
+  const res = await graphRequest<{ id?: string }>(
+    `/${encodeURIComponent(args.commentId)}/${edge}`,
+    { method: 'POST', token: args.pageAccessToken, body: { message: args.message } },
+  )
+  if (!res.id) throw new GraphApiError('Meta did not return a comment id', 502)
+  return { id: res.id }
+}
+
+export interface PrivateReplyQuickReply {
+  title: string
+  payload: string
+}
+
+/**
+ * Private reply: a DM to the author of a comment, addressed by comment
+ * id. Meta allows exactly one per comment, within 7 days of it, and no
+ * further messages until the person writes back. Returns the PSID /
+ * IGSID Meta resolved the commenter to, which is how they become a
+ * contact before they ever DM us.
+ */
+export async function sendPrivateReply(args: {
+  pageId: string
+  pageAccessToken: string
+  commentId: string
+  text: string
+  quickReplies?: PrivateReplyQuickReply[]
+}): Promise<{ messageId: string; recipientId: string | null }> {
+  const message: Record<string, unknown> = { text: args.text }
+  if (args.quickReplies?.length) {
+    message.quick_replies = args.quickReplies.slice(0, MAX_QUICK_REPLIES).map((q) => ({
+      content_type: 'text',
+      title: q.title.slice(0, QUICK_REPLY_TITLE_MAX),
+      payload: q.payload,
+    }))
+  }
+  const res = await graphRequest<{ message_id?: string; recipient_id?: string }>(
+    `/${encodeURIComponent(args.pageId)}/messages`,
+    {
+      method: 'POST',
+      token: args.pageAccessToken,
+      body: { recipient: { comment_id: args.commentId }, message },
+    },
+  )
+  if (!res.message_id) throw new GraphApiError('Meta did not return a message id', 502)
+  return { messageId: res.message_id, recipientId: res.recipient_id ?? null }
+}
+
+/**
+ * Whether an Instagram user follows the business account. Uses the
+ * IG User Profile API (`is_user_follow_business`), available once the
+ * person has messaged / been privately replied to. Returns null when
+ * Meta won't say, so callers can fail open rather than lock people out.
+ */
+export async function checkInstagramFollows(args: {
+  igsid: string
+  pageAccessToken: string
+}): Promise<boolean | null> {
+  try {
+    const res = await graphRequest<{ is_user_follow_business?: boolean }>(
+      `/${encodeURIComponent(args.igsid)}?fields=is_user_follow_business`,
+      { token: args.pageAccessToken, timeoutMs: 10_000 },
+    )
+    return typeof res.is_user_follow_business === 'boolean' ? res.is_user_follow_business : null
+  } catch (err) {
+    console.warn('[social] follow check failed:', err instanceof Error ? err.message : err)
+    return null
+  }
+}
+
+export interface SocialPost {
+  id: string
+  caption: string | null
+  media_type: string | null
+  thumbnail_url: string | null
+  permalink: string | null
+  timestamp: string | null
+}
+
+/**
+ * One page of recent posts for the comment-automation post picker.
+ * Instagram: /{ig-id}/media. Facebook: /{page-id}/published_posts.
+ * Thumbnail URLs are Meta CDN links that expire — fine for a picker
+ * and for a cached preview; nothing depends on them staying valid.
+ */
+export async function listSocialPosts(args: {
+  channel: SocialChannelKind
+  externalId: string
+  pageAccessToken: string
+  after?: string | null
+  limit?: number
+}): Promise<{ posts: SocialPost[]; nextCursor: string | null }> {
+  const limit = Math.min(Math.max(args.limit ?? 24, 1), 50)
+  const cursor = args.after ? `&after=${encodeURIComponent(args.after)}` : ''
+
+  if (args.channel === 'instagram') {
+    const res = await graphRequest<{
+      data?: Array<{
+        id: string
+        caption?: string
+        media_type?: string
+        media_product_type?: string
+        media_url?: string
+        thumbnail_url?: string
+        permalink?: string
+        timestamp?: string
+      }>
+      paging?: { cursors?: { after?: string }; next?: string }
+    }>(
+      `/${encodeURIComponent(args.externalId)}/media?fields=${encodeURIComponent(
+        'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp',
+      )}&limit=${limit}${cursor}`,
+      { token: args.pageAccessToken },
+    )
+    return {
+      posts: (res.data ?? []).map((m) => ({
+        id: m.id,
+        caption: m.caption ?? null,
+        media_type: m.media_product_type === 'REELS' ? 'REEL' : (m.media_type ?? null),
+        // Videos/reels: media_url is the video; thumbnail_url is the still.
+        thumbnail_url: m.thumbnail_url ?? (m.media_type === 'VIDEO' ? null : m.media_url ?? null),
+        permalink: m.permalink ?? null,
+        timestamp: m.timestamp ?? null,
+      })),
+      nextCursor: res.paging?.next ? (res.paging.cursors?.after ?? null) : null,
+    }
+  }
+
+  const res = await graphRequest<{
+    data?: Array<{
+      id: string
+      message?: string
+      full_picture?: string
+      permalink_url?: string
+      created_time?: string
+    }>
+    paging?: { cursors?: { after?: string }; next?: string }
+  }>(
+    `/${encodeURIComponent(args.externalId)}/published_posts?fields=${encodeURIComponent(
+      'id,message,full_picture,permalink_url,created_time',
+    )}&limit=${limit}${cursor}`,
+    { token: args.pageAccessToken },
+  )
+  return {
+    posts: (res.data ?? []).map((p) => ({
+      id: p.id,
+      caption: p.message ?? null,
+      media_type: p.full_picture ? 'IMAGE' : 'TEXT',
+      thumbnail_url: p.full_picture ?? null,
+      permalink: p.permalink_url ?? null,
+      timestamp: p.created_time ?? null,
+    })),
+    nextCursor: res.paging?.next ? (res.paging.cursors?.after ?? null) : null,
+  }
 }
 
 /** typing_on / mark_seen. Cosmetic — callers swallow failures. */

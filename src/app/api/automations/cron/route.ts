@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { resumePendingExecution } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
+import { drainCommentAutomationRetries } from '@/lib/comment-automations/engine'
 
 /**
  * Drain due `automation_pending_executions` rows. Meant to be hit
@@ -14,6 +15,9 @@ import type { AutomationContext } from '@/lib/automations/engine'
  * overlapping invocations don't double-process rows. Best-effort
  * only; expensive SELECT ... FOR UPDATE is avoided in favor of a
  * two-step UPDATE-by-id.
+ *
+ * Also retries comment-automation replies/DMs that hit a transient
+ * Meta error (throttling, 5xx) — see lib/comment-automations/engine.
  */
 export async function GET(request: Request) {
   const expected = process.env.AUTOMATION_CRON_SECRET
@@ -30,6 +34,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  // Independent of the automation queue below; never let it block it.
+  const comments = await drainCommentAutomationRetries().catch((err) => {
+    console.error('[automations cron] comment retry drain failed:', err)
+    return { processed: 0 }
+  })
+
   const admin = supabaseAdmin()
   const { data: due, error } = await admin
     .from('automation_pending_executions')
@@ -40,7 +50,9 @@ export async function GET(request: Request) {
     .limit(50)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  if (!due || due.length === 0) return NextResponse.json({ processed: 0 })
+  if (!due || due.length === 0) {
+    return NextResponse.json({ processed: 0, comment_retries: comments.processed })
+  }
 
   let processed = 0
   for (const row of due) {
@@ -70,5 +82,5 @@ export async function GET(request: Request) {
     processed++
   }
 
-  return NextResponse.json({ processed })
+  return NextResponse.json({ processed, comment_retries: comments.processed })
 }

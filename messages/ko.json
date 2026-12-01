@@ -25,6 +25,7 @@
     "pipelines": "파이프라인",
     "broadcasts": "브로드캐스트",
     "automations": "자동화",
+    "commentAutomations": "댓글 자동화",
     "flows": "플로우",
     "aiAgents": "AI 에이전트",
     "settings": "설정",
@@ -2262,5 +2263,259 @@
     "message": "지갑 잔액이 {balance}로 {threshold} 미만입니다. 잔액이 소진되면 템플릿 메시지 발송이 중단됩니다.",
     "topUp": "충전하기",
     "dismiss": "닫기"
+  },
+  "CommentAutomations": {
+    "list": {
+      "title": "댓글 자동화",
+      "subtitle": "인스타그램·페이스북 댓글에 자동으로 답하고 댓글 작성자를 DM 대화로 연결하세요.",
+      "create": "새 자동화",
+      "loadError": "댓글 자동화를 불러오지 못했습니다",
+      "retry": "다시 시도",
+      "connectTitle": "먼저 인스타그램 또는 페이스북 페이지를 연결하세요",
+      "connectDesc": "댓글 자동화는 설정 → Instagram & Messenger에서 연결한 계정에서 동작합니다.",
+      "connect": "연결",
+      "stats": {
+        "matched": "일치한 댓글",
+        "replies": "공개 답글",
+        "dms": "보낸 DM",
+        "ofMatched": "일치 댓글의 {pct}",
+        "taps": "버튼 탭",
+        "tapRate": "탭률 {pct}"
+      },
+      "emptyTitle": "댓글을 대화로 바꾸세요",
+      "emptyDesc": "누군가 게시물에 키워드로 댓글을 달면 공개 답글을 남기고 자동으로 DM을 보냅니다 — ManyChat처럼, 받은편지함 안에서.",
+      "how": {
+        "comment": "댓글 작성",
+        "commentDesc": "누군가 게시물이나 릴스에 “링크”라고 댓글을 답니다.",
+        "dm": "답글 & DM",
+        "dmDesc": "댓글 아래 공개 답글과 버튼이 있는 비공개 DM을 보냅니다.",
+        "tap": "탭하면 전달",
+        "tapDesc": "탭하면 대화가 열립니다 — 링크를 보내고 리드는 받은편지함에 들어옵니다."
+      },
+      "colName": "이름",
+      "colTrigger": "트리거",
+      "colStatus": "상태",
+      "colMatched": "일치",
+      "colDms": "DM",
+      "colTaps": "탭",
+      "colLast": "마지막 실행",
+      "colActions": "작업",
+      "disconnected": "채널 연결 해제됨",
+      "anyPost": "모든 게시물",
+      "anyComment": "모든 댓글",
+      "pause": "일시 중지",
+      "activate": "활성화",
+      "on": "켜짐",
+      "off": "꺼짐",
+      "never": "없음",
+      "edit": "편집",
+      "activity": "활동",
+      "delete": "삭제",
+      "cancel": "취소",
+      "deleteTitle": "댓글 자동화를 삭제할까요?",
+      "deleteDesc": "“{name}”과(와) 활동 기록이 영구적으로 삭제됩니다.",
+      "toasts": {
+        "updateError": "자동화를 업데이트하지 못했습니다",
+        "activated": "자동화가 실행 중입니다",
+        "paused": "자동화가 일시 중지되었습니다",
+        "deleteError": "자동화를 삭제하지 못했습니다",
+        "deleted": "자동화가 삭제되었습니다"
+      }
+    },
+    "picker": {
+      "loadError": "게시물을 불러오지 못했습니다",
+      "selected": "{count, plural, =0 {선택한 게시물 없음} other {게시물 #개 선택됨}}",
+      "refresh": "새로고침",
+      "empty": "이 계정에 아직 게시물이 없습니다.",
+      "loadMore": "더 보기"
+    },
+    "preview": {
+      "comments": "댓글",
+      "sampleComment": "너무 좋아요! 😍",
+      "noPublicReply": "공개 답글 없음",
+      "dm": "다이렉트 메시지",
+      "noDm": "DM 없음 — 공개 답글만",
+      "emptyDm": "DM 메시지를 작성하세요",
+      "followCheck": "보내기 전에 팔로우 여부를 확인합니다",
+      "emptyLink": "탭 후 보낼 메시지를 추가하세요",
+      "sampleNote": "미리보기는 샘플 사용자 Jane Doe(@jane.doe)를 사용합니다."
+    },
+    "editor": {
+      "newTitle": "새 댓글 자동화",
+      "editTitle": "댓글 자동화 편집",
+      "subtitle": "댓글에 답하고 댓글 작성자에게 DM을 보내세요.",
+      "back": "뒤로",
+      "live": "실행 중",
+      "draft": "초안",
+      "viewActivity": "활동 보기",
+      "loadError": "이 자동화를 불러오지 못했습니다",
+      "yourAccount": "your_account",
+      "name": "자동화 이름",
+      "namePlaceholder": "예: 여름 세일 — 링크 보내기",
+      "where": {
+        "title": "어디서",
+        "description": "감시할 계정과 게시물을 선택하세요.",
+        "account": "계정",
+        "noChannels": "연결된 인스타그램 계정이나 페이스북 페이지가 없습니다.",
+        "connect": "연결하기",
+        "instagram": "인스타그램",
+        "facebook": "페이스북 페이지",
+        "posts": "게시물",
+        "specific": "특정 게시물",
+        "any": "모든 게시물",
+        "anyHint": "나중에 게시하는 것을 포함해 모든 게시물과 릴스에서 실행됩니다. 특정 게시물 규칙이 우선합니다."
+      },
+      "trigger": {
+        "title": "누군가 댓글을 달면",
+        "description": "자동화를 시작할 댓글을 선택하세요.",
+        "keywords": "특정 키워드",
+        "anyComment": "모든 댓글",
+        "keywordsLabel": "키워드",
+        "keywordsHint": "대소문자를 무시하고 단어 단위로 일치합니다. Enter 또는 쉼표로 추가하세요.",
+        "keywordsPlaceholder": "예: 링크, 가격, 정보",
+        "excludeLabel": "다음을 포함한 댓글 무시",
+        "excludeHint": "이 단어가 포함된 댓글은 건너뜁니다.",
+        "excludePlaceholder": "예: 사기, 스팸",
+        "includeReplies": "답글에도 반응",
+        "includeRepliesHint": "기본적으로 스레드의 답글이 아닌 최상위 댓글에만 반응합니다."
+      },
+      "publicReply": {
+        "title": "공개 답글",
+        "description": "댓글 아래에 답글을 남겨 다른 사람들도 볼 수 있게 합니다.",
+        "placeholder": "예: DM 보냈어요 📩",
+        "remove": "답글 삭제",
+        "add": "변형 추가",
+        "hint": "댓글마다 하나가 무작위로 선택되어 스팸처럼 보이지 않습니다. {vars}로 개인화하세요."
+      },
+      "dm": {
+        "title": "DM 보내기",
+        "description": "댓글 작성자에게 비공개로 메시지를 보냅니다(Meta “비공개 답장”).",
+        "text": "첫 메시지",
+        "textPlaceholder": "안녕하세요 {first}님! 댓글 감사합니다 🙌 아래를 탭하면 링크를 보내드릴게요.",
+        "button": "버튼(권장)",
+        "buttonHint": "버튼이 있으면 응답률이 높아지고, 탭하면 Meta의 24시간 메시지 창이 열립니다. 비워두면 한 번에 모두 보냅니다.",
+        "buttonPlaceholder": "링크 보내주세요",
+        "afterTap": "버튼을 탭한 후 전송",
+        "inlineLink": "첫 메시지에 추가됨",
+        "linkText": "메시지",
+        "linkTextPlaceholder": "여기 있어요! 👇",
+        "linkUrl": "링크(선택)",
+        "followGate": "먼저 팔로우 요청",
+        "followGateHint": "링크를 보내기 전에 계정을 팔로우하는지 확인합니다. 아니라면 팔로우 후 다시 탭하도록 요청합니다.",
+        "followGateNeedsButton": "팔로우 확인을 사용하려면 버튼을 추가하세요.",
+        "followGateText": "아직 팔로우하지 않았을 때 메시지",
+        "followGateTextPlaceholder": "거의 다 됐어요! 팔로우한 뒤 아래 버튼을 탭하세요 👇",
+        "followGateButton": "다시 시도 버튼",
+        "followGateButtonPlaceholder": "팔로우했어요 ✅",
+        "metaRules": "Meta는 댓글당 7일 이내 비공개 답장 1회만 허용하며, 상대가 답하기 전까지 추가 메시지를 보낼 수 없습니다 — 그래서 버튼이 중요합니다."
+      },
+      "advanced": {
+        "title": "규칙 & CRM",
+        "description": "반복을 제어하고 새 리드를 정리하세요.",
+        "oncePerUser": "게시물당 1인 1회",
+        "oncePerUserHint": "같은 게시물에 여러 번 댓글을 달아도 답글과 DM은 한 번만 보냅니다.",
+        "tags": "연락처 태그",
+        "tagsHint": "DM을 보낼 때 적용됩니다. “태그 추가됨” 자동화가 평소처럼 실행됩니다.",
+        "noTags": "아직 태그가 없습니다 — 설정 → 필드 & 태그에서 만드세요."
+      },
+      "preview": "미리보기",
+      "issues": {
+        "title": "실행 전 확인",
+        "name": "자동화 이름을 입력하세요.",
+        "url": "링크는 http:// 또는 https://로 시작해야 합니다.",
+        "count": "{count, plural, other {실행 전 수정할 항목 #개}}"
+      },
+      "saveDraft": "초안 저장",
+      "saveChanges": "변경 사항 저장",
+      "activate": "저장 후 실행",
+      "toasts": {
+        "saved": "저장되었습니다",
+        "activated": "자동화가 실행 중입니다",
+        "saveError": "자동화를 저장하지 못했습니다"
+      }
+    },
+    "presets": {
+      "title": "새 댓글 자동화",
+      "subtitle": "검증된 설정으로 시작하세요 — 다음 화면에서 모두 바꿀 수 있습니다.",
+      "link": {
+        "title": "DM으로 링크 보내기",
+        "description": "키워드 댓글 → 공개 답글 후 버튼을 탭하면 DM으로 링크를 보냅니다.",
+        "name": "댓글 시 링크 보내기",
+        "keyword": "링크",
+        "reply1": "DM 보냈어요 📩",
+        "reply2": "DM 확인해 주세요! 🙌",
+        "reply3": "방금 메시지 드렸어요 ✨",
+        "dm": "안녕하세요 {first}님! 댓글 감사합니다 🙌 아래를 탭하면 보내드릴게요.",
+        "button": "링크 보내주세요",
+        "linkText": "여기 있어요! 👇"
+      },
+      "follow": {
+        "title": "팔로워 늘리기",
+        "description": "팔로우한 사람에게만 혜택을 보냅니다 — ManyChat 같은 팔로우 게이트.",
+        "name": "팔로우하고 받기",
+        "keyword": "가이드",
+        "reply1": "DM 확인해 주세요 📩",
+        "reply2": "보냈어요! 받은편지함을 확인하세요 🙌",
+        "dm": "안녕하세요 {first}님! 무료 가이드가 준비됐어요 🎁 아래를 탭하세요.",
+        "button": "가이드 받기",
+        "linkText": "가이드 여기 있어요 — 즐겨주세요! 👇",
+        "gateText": "거의 다 됐어요! 먼저 팔로우한 뒤 아래 버튼을 탭하세요 👇",
+        "gateButton": "팔로우했어요 ✅"
+      },
+      "reply": {
+        "title": "모든 댓글에 답글",
+        "description": "모든 댓글에 친근한 공개 답글로 참여도를 높입니다 — DM 없음.",
+        "name": "모든 댓글에 감사 인사",
+        "reply1": "정말 감사합니다! 💛",
+        "reply2": "고마워요! 🙌",
+        "reply3": "마음에 드셨다니 기뻐요 ✨"
+      },
+      "blank": {
+        "title": "처음부터 만들기",
+        "description": "트리거, 답글, DM을 직접 구성하세요."
+      }
+    },
+    "activity": {
+      "title": "활동",
+      "back": "뒤로",
+      "refresh": "새로고침",
+      "loadError": "활동을 불러오지 못했습니다",
+      "empty": "아직 처리한 댓글이 없습니다. 누군가 댓글을 달면 여기에 표시됩니다.",
+      "stats": {
+        "matched": "일치한 댓글",
+        "replies": "공개 답글",
+        "dms": "보낸 DM",
+        "taps": "버튼 탭",
+        "links": "전달한 링크"
+      },
+      "status": {
+        "all": "전체",
+        "completed": "완료",
+        "partial": "일부 완료",
+        "failed": "실패",
+        "retry": "재시도 중",
+        "skipped": "건너뜀",
+        "processing": "처리 중"
+      },
+      "reasons": {
+        "already_engaged": "이 게시물에서 이미 이 사람에게 답했습니다",
+        "automation_paused": "자동화가 일시 중지됨",
+        "channel_disconnected": "채널 연결 해제됨",
+        "automation_or_channel_removed": "자동화 또는 채널이 삭제됨"
+      },
+      "colWhen": "시간",
+      "colComment": "댓글",
+      "colReply": "답글",
+      "colDm": "DM",
+      "colTap": "탭",
+      "colLink": "링크",
+      "colStatus": "상태",
+      "unknownUser": "알 수 없는 사용자",
+      "gateHits": "{count, plural, other {팔로우 요청 #회}}",
+      "retryAt": "다음 시도 {time}",
+      "openPost": "게시물 열기",
+      "openChat": "대화 열기",
+      "loadMore": "더 보기"
+    }
   }
 }

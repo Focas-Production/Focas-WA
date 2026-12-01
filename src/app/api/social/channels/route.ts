@@ -161,8 +161,12 @@ export async function POST(request: Request) {
     }
 
     // Subscribe the Page so Meta starts delivering webhooks.
+    let feedSubscribed = false;
     try {
-      await subscribePageToApp({ pageId: page.id, pageAccessToken: page.access_token });
+      ({ feedSubscribed } = await subscribePageToApp({
+        pageId: page.id,
+        pageAccessToken: page.access_token,
+      }));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return NextResponse.json(
@@ -209,7 +213,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Failed to save channel' }, { status: 500 });
     }
 
-    return NextResponse.json({ channels: saved ?? [] });
+    // Re-attach comment automations that lost their channel when it was
+    // disconnected (054 keeps them with social_channel_id = NULL).
+    for (const ch of saved ?? []) {
+      const { error: relinkError } = await supabaseAdmin()
+        .from('comment_automations')
+        .update({ social_channel_id: ch.id })
+        .eq('account_id', ctx.accountId)
+        .eq('channel', ch.channel)
+        .eq('channel_external_id', ch.external_id)
+        .is('social_channel_id', null);
+      if (relinkError) {
+        console.warn('[POST /api/social/channels] comment automation relink failed:', relinkError.message);
+      }
+    }
+
+    return NextResponse.json({ channels: saved ?? [], feed_subscribed: feedSubscribed });
   } catch (err) {
     return toErrorResponse(err);
   }
