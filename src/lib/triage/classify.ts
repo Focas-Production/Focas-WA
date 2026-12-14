@@ -33,8 +33,14 @@ ${rulesAsPromptText()}
 Only messages with a real intent (a question, request, problem or update) get "high", "normal" or "low". Pure greetings, thanks, "ok", emojis and acknowledgements are "none".
 If unsure between two levels, pick the higher one.
 
+SUMMARY RULES (strict):
+- The summary describes ONLY what the student asked or said in their LATEST message(s). Do not summarise the earlier conversation.
+- Use only facts the student actually wrote in that latest message. NEVER add amounts, fees, dates, course names, batch names or other details from earlier messages, staff messages or your own guesses.
+- Do not assume things the student didn't say (e.g. don't call an installment "pending" or "overdue" unless the student said so).
+- Example: latest message "Can I pay 2nd installment?" → summary "Student is asking whether they can pay the 2nd installment."
+
 Respond with ONLY a JSON object, no markdown, in this exact shape:
-{"priority":"high|normal|low|none","category":"<one or two words, e.g. payment, access, class, doubt, course enquiry, complaint, greeting>","summary":"<one short sentence in English describing what the student needs>","reason":"<short reason for the priority>"}`
+{"priority":"high|normal|low|none","category":"<one or two words, e.g. payment, access, class, doubt, course enquiry, complaint, greeting>","summary":"<one short sentence in English describing only what the student's latest message asks — no added details>","reason":"<short reason for the priority>"}`
 
 export function buildTriagePrompt(instructions?: string | null): string {
   const custom = customRulesPromptText(instructions)
@@ -44,10 +50,20 @@ export function buildTriagePrompt(instructions?: string | null): string {
 /** Flatten the chat into a single transcript so the classifier sees one
  *  user turn (works the same on OpenAI and Anthropic). */
 export function buildTranscript(messages: ChatMessage[]): string {
-  const lines = messages.map(
-    (m) => `${m.role === 'user' ? 'Student' : 'Staff'}: ${m.content}`,
-  )
-  return `Conversation:\n${lines.join('\n')}\n\nClassify the student's latest message(s). JSON only.`
+  // The trailing run of student messages is what we classify + summarise;
+  // everything before it is context only.
+  let split = messages.length
+  while (split > 0 && messages[split - 1].role === 'user') split--
+  const line = (m: ChatMessage) =>
+    `${m.role === 'user' ? 'Student' : 'Staff'}: ${m.content}`
+  const earlier = messages.slice(0, split).map(line)
+  const latest = messages.slice(split).map(line)
+  const parts: string[] = []
+  if (earlier.length) {
+    parts.push(`Earlier conversation (context only — do NOT copy details from here into the summary):\n${earlier.join('\n')}`)
+  }
+  parts.push(`LATEST student message(s) — summarise only these:\n${latest.length ? latest.join('\n') : '(none)'}`)
+  return `${parts.join('\n\n')}\n\nClassify the student's latest message(s). JSON only.`
 }
 
 function clip(s: unknown, max: number): string {

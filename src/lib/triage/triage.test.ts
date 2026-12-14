@@ -58,6 +58,33 @@ describe('prompt building', () => {
     expect(t).toContain('Staff: will call you around 3pm')
     expect(t).toContain('Student: Can I pay 2nd due amount today?')
   })
+
+  it('separates earlier context from the latest student messages', () => {
+    const t = buildTranscript([
+      { role: 'user', content: 'what is the fee?' },
+      { role: 'assistant', content: 'Your pending 2nd installment is 20,000' },
+      { role: 'user', content: 'ok' },
+      { role: 'user', content: 'Can I pay 2nd installment?' },
+    ])
+    const [earlier, latest] = t.split('LATEST student message(s)')
+    expect(earlier).toContain('Staff: Your pending 2nd installment is 20,000')
+    expect(earlier).toContain('Student: what is the fee?')
+    expect(latest).toContain('Student: ok')
+    expect(latest).toContain('Student: Can I pay 2nd installment?')
+    expect(latest).not.toContain('20,000')
+  })
+
+  it('handles a chat with only student messages (no earlier section)', () => {
+    const t = buildTranscript([{ role: 'user', content: 'hi, can I pay?' }])
+    expect(t).not.toContain('Earlier conversation')
+    expect(t).toContain('Student: hi, can I pay?')
+  })
+
+  it('tells the AI to keep the summary to what the student wrote', () => {
+    const p = buildTriagePrompt()
+    expect(p).toContain('SUMMARY RULES')
+    expect(p).toMatch(/NEVER add amounts/)
+  })
 })
 
 describe('alert params', () => {
