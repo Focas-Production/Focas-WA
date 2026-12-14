@@ -19,6 +19,7 @@ import {
   Radio,
   Settings,
   Shield,
+  Ticket,
   User,
   UserCog,
   Users,
@@ -93,6 +94,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { href: "/dashboard", labelKey: "dashboard", icon: LayoutDashboard },
   { href: "/inbox", labelKey: "inbox", icon: MessageSquare },
+  { href: "/tickets", labelKey: "tickets", icon: Ticket },
   { href: "/notifications", labelKey: "notifications", icon: Bell },
   { href: "/contacts", labelKey: "contacts", icon: Users },
   { href: "/pipelines", labelKey: "pipelines", icon: GitBranch },

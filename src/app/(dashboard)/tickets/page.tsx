@@ -1,0 +1,432 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { formatDistanceToNow } from "date-fns";
+import {
+  AlertTriangle,
+  BellRing,
+  Loader2,
+  MessageSquare,
+  Settings2,
+  Ticket as TicketIcon,
+} from "lucide-react";
+import { toast } from "sonner";
+import { createClient } from "@/lib/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
+import { TriageSettingsDialog } from "@/components/tickets/triage-settings-dialog";
+
+type Priority = "high" | "normal" | "low";
+type Status = "open" | "in_progress" | "resolved";
+
+interface Ticket {
+  id: string;
+  conversation_id: string;
+  contact_id: string | null;
+  priority: Priority;
+  status: Status;
+  category: string | null;
+  summary: string | null;
+  reason: string | null;
+  last_message_text: string | null;
+  message_count: number;
+  alert_sent_at: string | null;
+  alert_error: string | null;
+  last_message_at: string;
+  created_at: string;
+  contacts: { name: string | null; phone: string | null } | null;
+}
+
+const PRIORITY_RANK: Record<Priority, number> = { high: 0, normal: 1, low: 2 };
+
+const PRIORITY_STYLE: Record<Priority, string> = {
+  high: "border-red-500/40 bg-red-500/10 text-red-500",
+  normal: "border-amber-500/40 bg-amber-500/10 text-amber-500",
+  low: "border-border bg-muted text-muted-foreground",
+};
+
+const STATUS_LABEL: Record<Status, string> = {
+  open: "Open",
+  in_progress: "In progress",
+  resolved: "Resolved",
+};
+
+type StatusFilter = "active" | "resolved" | "all";
+
+const SELECT_CLASS =
+  "h-8 rounded-md border border-input bg-transparent px-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
+
+export default function TicketsPage() {
+  const router = useRouter();
+  const { accountId, user, canEditSettings } = useAuth();
+  const [tickets, setTickets] = useState<Ticket[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
+  const [priorityFilter, setPriorityFilter] = useState<Priority | "all">("all");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Triage on/off + setup state shown in the header.
+  const [triage, setTriage] = useState<{
+    enabled: boolean;
+    hasAlert: boolean;
+  } | null>(null);
+  const [hasAiKey, setHasAiKey] = useState<boolean | null>(null);
+  const [toggling, setToggling] = useState(false);
+
+  const loadTriage = useCallback(async () => {
+    if (!accountId) return;
+    const { data } = await createClient()
+      .from("triage_settings")
+      .select("enabled, alert_phone, alert_template_name")
+      .eq("account_id", accountId)
+      .maybeSingle();
+    setTriage({
+      enabled: !!data?.enabled,
+      hasAlert: !!(data?.alert_phone && data?.alert_template_name),
+    });
+  }, [accountId]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadTriage();
+    fetch("/api/ai/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b) => setHasAiKey(!!b?.has_key))
+      .catch(() => setHasAiKey(null));
+  }, [loadTriage]);
+
+  const toggleTriage = useCallback(
+    async (next: boolean) => {
+      if (!accountId) return;
+      setToggling(true);
+      setTriage((prev) => (prev ? { ...prev, enabled: next } : prev));
+      const { error: upErr } = await createClient()
+        .from("triage_settings")
+        .upsert({ account_id: accountId, enabled: next });
+      setToggling(false);
+      if (upErr) {
+        toast.error(`Failed to update: ${upErr.message}`);
+      } else {
+        toast.success(next ? "Ticket system turned ON" : "Ticket system turned OFF");
+      }
+      loadTriage();
+    },
+    [accountId, loadTriage],
+  );
+
+  const load = useCallback(async () => {
+    if (!accountId) return;
+    let q = createClient()
+      .from("tickets")
+      .select("*, contacts(name, phone)")
+      .eq("account_id", accountId)
+      .order("last_message_at", { ascending: false })
+      .limit(500);
+    if (statusFilter === "active") q = q.neq("status", "resolved");
+    if (statusFilter === "resolved") q = q.eq("status", "resolved");
+    const { data, error: fetchErr } = await q;
+    if (fetchErr) {
+      setError(fetchErr.message);
+      return;
+    }
+    setError(null);
+    setTickets((data ?? []) as Ticket[]);
+  }, [accountId, statusFilter]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
+
+  // Realtime: reload on any ticket change (new message, escalation,
+  // a teammate resolving). Reload rather than patch so the contact
+  // join stays filled in.
+  useEffect(() => {
+    const supabase = createClient();
+    const channel = supabase
+      .channel("tickets-page")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "tickets" },
+        () => load(),
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [load]);
+
+  const counts = useMemo(() => {
+    const c = { all: 0, high: 0, normal: 0, low: 0 };
+    for (const t of tickets ?? []) {
+      c.all += 1;
+      c[t.priority] += 1;
+    }
+    return c;
+  }, [tickets]);
+
+  const visible = useMemo(
+    () =>
+      (tickets ?? [])
+        .filter((t) => priorityFilter === "all" || t.priority === priorityFilter)
+        .sort(
+          (a, b) =>
+            PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
+            b.last_message_at.localeCompare(a.last_message_at),
+        ),
+    [tickets, priorityFilter],
+  );
+
+  const updateTicket = useCallback(
+    async (id: string, patch: Partial<Pick<Ticket, "status" | "priority">>) => {
+      const update: Record<string, unknown> = { ...patch };
+      if (patch.status === "resolved") {
+        update.resolved_at = new Date().toISOString();
+        update.resolved_by = user?.id ?? null;
+      } else if (patch.status) {
+        update.resolved_at = null;
+        update.resolved_by = null;
+      }
+      setTickets((prev) =>
+        prev?.map((t) => (t.id === id ? { ...t, ...patch } : t)) ?? prev,
+      );
+      const { error: updErr } = await createClient()
+        .from("tickets")
+        .update(update)
+        .eq("id", id);
+      if (updErr) {
+        // Re-opening fails if the conversation already has a newer open
+        // ticket (one open ticket per conversation).
+        toast.error(
+          updErr.code === "23505"
+            ? "This conversation already has an open ticket."
+            : `Failed to update ticket: ${updErr.message}`,
+        );
+      }
+      load();
+    },
+    [load, user?.id],
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Tickets</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            AI reads every incoming message and sorts it by priority. HIGH
+            tickets alert your staff number. Students are never auto-replied.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm">
+            <span
+              className={cn(
+                "font-medium",
+                triage?.enabled ? "text-emerald-500" : "text-muted-foreground",
+              )}
+            >
+              {triage?.enabled ? "ON" : "OFF"}
+            </span>
+            <Switch
+              checked={!!triage?.enabled}
+              onCheckedChange={toggleTriage}
+              disabled={!canEditSettings || toggling || triage === null}
+              aria-label="Turn ticket system on or off"
+            />
+          </label>
+          <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
+            <Settings2 className="h-4 w-4" />
+            Triage settings
+          </Button>
+        </div>
+      </div>
+
+      {triage?.enabled && hasAiKey === false ? (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-500">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          No AI key is saved (Settings → AI). Tickets are still created, but
+          all as Normal priority and no HIGH alerts are sent.
+        </div>
+      ) : null}
+      {triage?.enabled && !triage.hasAlert ? (
+        <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+          <BellRing className="mt-0.5 h-4 w-4 shrink-0" />
+          No alert number or template set: HIGH tickets show here but nobody is
+          notified on WhatsApp. Set them in Triage settings.
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2">
+        {(["active", "resolved", "all"] as StatusFilter[]).map((s) => (
+          <Button
+            key={s}
+            size="sm"
+            variant={statusFilter === s ? "default" : "outline"}
+            onClick={() => setStatusFilter(s)}
+          >
+            {s === "active" ? "Open" : s === "resolved" ? "Resolved" : "All"}
+          </Button>
+        ))}
+        <span className="mx-1 h-5 w-px bg-border" />
+        {(["all", "high", "normal", "low"] as const).map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => setPriorityFilter(p)}
+            className={cn(
+              "rounded-full border px-3 py-1 text-xs font-medium capitalize transition-colors",
+              priorityFilter === p
+                ? p === "all"
+                  ? "border-primary bg-primary/10 text-primary"
+                  : PRIORITY_STYLE[p]
+                : "border-border text-muted-foreground hover:bg-muted",
+            )}
+          >
+            {p} ({counts[p]})
+          </button>
+        ))}
+      </div>
+
+      {error ? (
+        <div className="flex h-48 flex-col items-center justify-center gap-2">
+          <p className="text-sm text-destructive">
+            {error.includes("schema cache")
+              ? "The tickets tables don't exist yet. Run supabase/migrations/055_ticket_triage.sql in the Supabase SQL editor, then retry."
+              : error}
+          </p>
+          <Button variant="outline" onClick={load}>
+            Retry
+          </Button>
+        </div>
+      ) : tickets === null ? (
+        <div className="flex h-64 items-center justify-center">
+          <Loader2 className="h-6 w-6 animate-spin text-primary" />
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/40">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
+            <TicketIcon className="h-6 w-6 text-primary" />
+          </div>
+          <p className="mt-3 text-sm font-medium text-foreground">No tickets here</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Turn on AI triage in &quot;Triage settings&quot; and new student
+            messages will show up here.
+          </p>
+        </div>
+      ) : (
+        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+          {visible.map((t) => (
+            <div key={t.id} className="flex flex-col gap-3 p-4 md:flex-row md:items-start">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase",
+                      PRIORITY_STYLE[t.priority],
+                    )}
+                  >
+                    {t.priority}
+                  </span>
+                  <span className="font-medium text-foreground">
+                    {t.contacts?.name || t.contacts?.phone || "Unknown"}
+                  </span>
+                  {t.contacts?.name && t.contacts.phone ? (
+                    <span className="text-xs text-muted-foreground">
+                      {t.contacts.phone}
+                    </span>
+                  ) : null}
+                  {t.category ? (
+                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground capitalize">
+                      {t.category}
+                    </span>
+                  ) : null}
+                  {t.alert_sent_at ? (
+                    <span
+                      className="inline-flex items-center gap-1 text-[11px] text-emerald-500"
+                      title={`Alert sent ${new Date(t.alert_sent_at).toLocaleString()}`}
+                    >
+                      <BellRing className="h-3 w-3" /> Alert sent
+                    </span>
+                  ) : t.alert_error ? (
+                    <span
+                      className="inline-flex items-center gap-1 text-[11px] text-destructive"
+                      title={t.alert_error}
+                    >
+                      <AlertTriangle className="h-3 w-3" /> Alert failed
+                    </span>
+                  ) : null}
+                </div>
+                {t.summary ? (
+                  <p className="text-sm text-foreground">{t.summary}</p>
+                ) : null}
+                {t.last_message_text ? (
+                  <p className="line-clamp-2 text-sm text-muted-foreground">
+                    “{t.last_message_text}”
+                  </p>
+                ) : null}
+                <p className="text-xs text-muted-foreground">
+                  {formatDistanceToNow(new Date(t.last_message_at), { addSuffix: true })}
+                  {" · "}
+                  {t.message_count} {t.message_count === 1 ? "message" : "messages"}
+                  {t.reason ? ` · ${t.reason}` : ""}
+                </p>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                <select
+                  aria-label="Priority"
+                  className={SELECT_CLASS}
+                  value={t.priority}
+                  onChange={(e) =>
+                    updateTicket(t.id, { priority: e.target.value as Priority })
+                  }
+                >
+                  <option value="high">High</option>
+                  <option value="normal">Normal</option>
+                  <option value="low">Low</option>
+                </select>
+                <select
+                  aria-label="Status"
+                  className={SELECT_CLASS}
+                  value={t.status}
+                  onChange={(e) =>
+                    updateTicket(t.id, { status: e.target.value as Status })
+                  }
+                >
+                  {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (
+                    <option key={s} value={s}>
+                      {STATUS_LABEL[s]}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => router.push(`/inbox?c=${t.conversation_id}`)}
+                >
+                  <MessageSquare className="h-4 w-4" />
+                  Open chat
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {accountId ? (
+        <TriageSettingsDialog
+          open={settingsOpen}
+          onOpenChange={(o) => {
+            setSettingsOpen(o);
+            if (!o) loadTriage();
+          }}
+          accountId={accountId}
+          canEdit={canEditSettings}
+        />
+      ) : null}
+    </div>
+  );
+}

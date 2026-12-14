@@ -9,6 +9,7 @@ import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
+import { dispatchInboundToTriage } from '@/lib/triage/dispatch'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import {
   buildOrderSummary,
@@ -1655,6 +1656,19 @@ async function processMessage(
   // the account has enabled it. Awaited inside `after()` (same reason as
   // the webhook dispatch below); `dispatchInboundToAiReply` owns its
   // eligibility gates + try/catch and never throws.
+  //
+  // AI ticket triage runs in parallel (it only classifies + alerts the
+  // staff number; it never messages the customer). Running both
+  // concurrently keeps two LLM calls inside the route's maxDuration.
+  // Both helpers own their try/catch and never throw.
+  const triage = dispatchInboundToTriage({
+    accountId,
+    conversationId: conversation.id,
+    contactId: contactRecord.id,
+    contactName: contactRecord.name ?? contactName,
+    contactPhone: contactRecord.phone ?? senderPhone,
+    latestText: inboundText.trim() || `[${message.type}]`,
+  })
   if (!flowConsumed && !interactiveReplyId && inboundText.trim()) {
     await dispatchInboundToAiReply({
       accountId,
@@ -1666,6 +1680,7 @@ async function processMessage(
       inboundMessageId: message.id,
     })
   }
+  await triage
 
   // message.received webhook (public API). Awaited — not fire-and-forget
   // — because we're inside the route's `after()` block, which only keeps

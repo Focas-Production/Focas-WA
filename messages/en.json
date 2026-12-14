@@ -20,6 +20,7 @@
     "title": "CRM Template for WhatsApp",
     "dashboard": "Dashboard",
     "inbox": "Inbox",
+    "tickets": "Tickets",
     "notifications": "Notifications",
     "contacts": "Contacts",
     "pipelines": "Pipelines",
@@ -45,6 +46,7 @@
   },
   "Header": {
     "dashboard": "Dashboard",
+    "tickets": "Tickets",
     "inbox": "Inbox",
     "notifications": "Notifications",
     "contacts": "Contacts",

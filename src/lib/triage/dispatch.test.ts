@@ -1,0 +1,386 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createFakeDb, type FakeDb } from './fake-db'
+import type { AiConfig, ChatMessage } from '@/lib/ai/types'
+
+const h = vi.hoisted(() => ({
+  db: null as unknown as FakeDb,
+  loadAiConfig: vi.fn(),
+  buildConversationContext: vi.fn(),
+  generateReply: vi.fn(),
+  logAiUsage: vi.fn(),
+  sendHighPriorityAlert: vi.fn(),
+  rateLimitOk: true,
+}))
+
+vi.mock('@/lib/ai/admin-client', () => ({ supabaseAdmin: () => h.db }))
+vi.mock('@/lib/ai/config', () => ({ loadAiConfig: h.loadAiConfig }))
+vi.mock('@/lib/ai/context', () => ({
+  buildConversationContext: h.buildConversationContext,
+}))
+vi.mock('@/lib/ai/generate', () => ({ generateReply: h.generateReply }))
+vi.mock('@/lib/ai/usage', () => ({ logAiUsage: h.logAiUsage }))
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: () => ({ success: h.rateLimitOk }),
+}))
+vi.mock('./alert', () => ({ sendHighPriorityAlert: h.sendHighPriorityAlert }))
+// If anything in the triage path ever tried to message the customer it
+// would go through one of these — they must never be called.
+const customerSend = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/flows/meta-send', () => ({ engineSendText: customerSend }))
+vi.mock('@/lib/automations/meta-send', () => ({
+  engineSendText: customerSend,
+  engineSendTemplate: customerSend,
+}))
+
+import { dispatchInboundToTriage } from './dispatch'
+
+const ACCOUNT = 'acct-1'
+const ARGS = {
+  accountId: ACCOUNT,
+  conversationId: 'conv-1',
+  contactId: 'contact-1',
+  contactName: 'Pradeep',
+  contactPhone: '+917305568390',
+  latestText: 'Can I pay 2nd due amount today?',
+}
+
+const AI: AiConfig = {
+  provider: 'openai',
+  model: 'gpt-test',
+  apiKey: 'sk',
+  systemPrompt: null,
+  isActive: false,
+  autoReplyEnabled: false,
+  autoReplyMaxPerConversation: 3,
+  handoffAgentId: null,
+  embeddingsApiKey: null,
+}
+
+function settings(over: Record<string, unknown> = {}) {
+  return {
+    account_id: ACCOUNT,
+    enabled: true,
+    alert_phone: '+919999900000',
+    alert_template_name: 'ticket_high_alert',
+    alert_template_language: 'en',
+    instructions: null,
+    ...over,
+  }
+}
+
+function aiSays(priority: string, summary = `${priority} summary`, category = 'payment') {
+  h.generateReply.mockResolvedValueOnce({
+    text: JSON.stringify({ priority, category, summary, reason: `${priority} reason` }),
+    handoff: false,
+    usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+  })
+}
+
+const tickets = () => h.db.tables.tickets ?? []
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  h.rateLimitOk = true
+  h.db = createFakeDb({ triage_settings: [settings()], tickets: [] })
+  h.loadAiConfig.mockResolvedValue(AI)
+  h.buildConversationContext.mockResolvedValue([
+    { role: 'user', content: 'Can I pay 2nd due amount today?' },
+  ] satisfies ChatMessage[])
+  h.sendHighPriorityAlert.mockResolvedValue('wamid.alert')
+})
+
+describe('on / off switch', () => {
+  it('does nothing when triage is switched OFF', async () => {
+    h.db.tables.triage_settings = [settings({ enabled: false })]
+    await dispatchInboundToTriage(ARGS)
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(tickets()).toHaveLength(0)
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when the account has never saved settings', async () => {
+    h.db.tables.triage_settings = []
+    await dispatchInboundToTriage(ARGS)
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(tickets()).toHaveLength(0)
+  })
+
+  it('works again after being switched back ON', async () => {
+    h.db.tables.triage_settings = [settings({ enabled: false })]
+    await dispatchInboundToTriage(ARGS)
+    h.db.tables.triage_settings = [settings({ enabled: true })]
+    aiSays('normal')
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()).toHaveLength(1)
+  })
+
+  it('uses the AI key even when the AI assistant master switch is off', async () => {
+    aiSays('low')
+    await dispatchInboundToTriage(ARGS)
+    expect(h.loadAiConfig).toHaveBeenCalledWith(h.db, ACCOUNT, { requireActive: false })
+    expect(tickets()[0].priority).toBe('low')
+  })
+})
+
+describe('ticket creation and priority', () => {
+  it('creates a HIGH ticket for a payment question and alerts the staff number once', async () => {
+    aiSays('high', 'Wants to pay the 2nd installment today')
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()).toHaveLength(1)
+    expect(tickets()[0]).toMatchObject({
+      priority: 'high',
+      category: 'payment',
+      summary: 'Wants to pay the 2nd installment today',
+      conversation_id: 'conv-1',
+      status: 'open',
+    })
+    expect(tickets()[0].alert_sent_at).toBeTruthy()
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+    const [, , alertSettings, details] = h.sendHighPriorityAlert.mock.calls[0]
+    expect(alertSettings.alertPhone).toBe('+919999900000')
+    expect(details).toMatchObject({ studentName: 'Pradeep', studentPhone: '+917305568390' })
+  })
+
+  it('never messages the student', async () => {
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    aiSays('low')
+    await dispatchInboundToTriage(ARGS)
+    expect(customerSend).not.toHaveBeenCalled()
+    for (const call of h.sendHighPriorityAlert.mock.calls) {
+      expect(call[2].alertPhone).not.toBe(ARGS.contactPhone)
+    }
+  })
+
+  it('creates LOW / NORMAL tickets without any alert', async () => {
+    aiSays('low', 'Said good morning', 'greeting')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'Good morning mam' })
+    expect(tickets()[0].priority).toBe('low')
+    aiSays('normal')
+    await dispatchInboundToTriage({ ...ARGS, conversationId: 'conv-2' })
+    expect(tickets()[1].priority).toBe('normal')
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+
+  it('keeps ONE open ticket per conversation and counts messages', async () => {
+    aiSays('low')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'Good morning mam' })
+    aiSays('low')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'hello?' })
+    expect(tickets()).toHaveLength(1)
+    expect(tickets()[0].message_count).toBe(2)
+    expect(tickets()[0].last_message_text).toBe('hello?')
+  })
+
+  it('escalates LOW → HIGH (greeting, then payment question) and alerts', async () => {
+    aiSays('low', 'Said good morning', 'greeting')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'Good morning mam' })
+    aiSays('high', 'Wants to pay 2nd due today')
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()).toHaveLength(1)
+    expect(tickets()[0]).toMatchObject({
+      priority: 'high',
+      category: 'payment',
+      summary: 'Wants to pay 2nd due today',
+    })
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it('never downgrades an open HIGH ticket (e.g. student then says "ok thanks")', async () => {
+    aiSays('high', 'Wants to pay 2nd due today')
+    await dispatchInboundToTriage(ARGS)
+    aiSays('low', 'Said thanks', 'greeting')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'ok thanks' })
+    expect(tickets()[0]).toMatchObject({
+      priority: 'high',
+      summary: 'Wants to pay 2nd due today',
+      category: 'payment',
+      last_message_text: 'ok thanks',
+      message_count: 2,
+    })
+  })
+
+  it('does not re-alert for more HIGH messages on the same ticket', async () => {
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not alert when a human manually set the ticket HIGH and it was already alerted', async () => {
+    h.db.tables.tickets = [
+      {
+        id: 't-1', account_id: ACCOUNT, conversation_id: 'conv-1', status: 'in_progress',
+        priority: 'high', message_count: 3, alert_sent_at: '2026-12-14T00:00:00Z',
+      },
+    ]
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+    expect(tickets()[0].status).toBe('in_progress') // status untouched
+  })
+
+  it('opens a NEW ticket after the previous one was resolved', async () => {
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    tickets()[0].status = 'resolved'
+    aiSays('high')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'Payment failed again' })
+    expect(tickets()).toHaveLength(2)
+    expect(tickets()[1]).toMatchObject({ status: 'open', priority: 'high' })
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(2) // new ticket → new alert
+  })
+
+  it('keeps tickets separate per student', async () => {
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    aiSays('high')
+    await dispatchInboundToTriage({ ...ARGS, conversationId: 'conv-2', contactPhone: '+918888800000' })
+    expect(tickets()).toHaveLength(2)
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('alerts', () => {
+  it('creates the HIGH ticket but sends nothing when no alert number is set', async () => {
+    h.db.tables.triage_settings = [settings({ alert_phone: null })]
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()[0].priority).toBe('high')
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+
+  it('creates the HIGH ticket but sends nothing when no template is set', async () => {
+    h.db.tables.triage_settings = [settings({ alert_template_name: null })]
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+
+  it('records a failed alert and retries it on the next message', async () => {
+    h.sendHighPriorityAlert.mockRejectedValueOnce(new Error('Insufficient wallet balance'))
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()[0].alert_sent_at).toBeNull()
+    expect(tickets()[0].alert_error).toBe('Insufficient wallet balance')
+
+    aiSays('low')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'hello?' })
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(2)
+    expect(tickets()[0].alert_sent_at).toBeTruthy()
+    expect(tickets()[0].alert_error).toBeNull()
+  })
+
+  it('ignores messages from the staff alert number itself (any phone format)', async () => {
+    await dispatchInboundToTriage({ ...ARGS, contactPhone: '919999900000' })
+    await dispatchInboundToTriage({ ...ARGS, contactPhone: '+91 99999 00000' })
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(tickets()).toHaveLength(0)
+  })
+})
+
+describe('AI failures fall back to NORMAL (a human still sees it)', () => {
+  it('no AI key configured → NORMAL ticket, no AI call, no alert', async () => {
+    h.loadAiConfig.mockResolvedValue(null)
+    await dispatchInboundToTriage(ARGS)
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(tickets()[0]).toMatchObject({ priority: 'normal' })
+    expect(String(tickets()[0].reason)).toMatch(/not configured/)
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+
+  it('AI provider error / timeout → NORMAL ticket', async () => {
+    h.generateReply.mockRejectedValueOnce(new Error('timeout'))
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()[0]).toMatchObject({ priority: 'normal' })
+    expect(String(tickets()[0].reason)).toMatch(/failed/)
+  })
+
+  it('AI returns non-JSON → NORMAL ticket', async () => {
+    h.generateReply.mockResolvedValueOnce({ text: 'This looks urgent!', handoff: false, usage: null })
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()[0].priority).toBe('normal')
+  })
+
+  it('rate limit hit (message burst) → NORMAL ticket without an AI call', async () => {
+    h.rateLimitOk = false
+    await dispatchInboundToTriage(ARGS)
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(tickets()[0].priority).toBe('normal')
+  })
+
+  it('logs token usage as "triage"', async () => {
+    aiSays('normal')
+    await dispatchInboundToTriage(ARGS)
+    expect(h.logAiUsage).toHaveBeenCalledWith(
+      h.db,
+      expect.objectContaining({ mode: 'triage', conversationId: 'conv-1' }),
+    )
+  })
+})
+
+describe('message content', () => {
+  it('adds a placeholder for media without caption so the AI knows something arrived', async () => {
+    aiSays('normal')
+    await dispatchInboundToTriage({ ...ARGS, latestText: '[image]' })
+    const sent = h.generateReply.mock.calls[0][0].messages[0].content as string
+    expect(sent).toContain('Student: [image]')
+    expect(tickets()[0].last_message_text).toBe('[image]')
+  })
+
+  it('does not duplicate the latest message when it is already in context', async () => {
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    const sent = h.generateReply.mock.calls[0][0].messages[0].content as string
+    expect(sent.match(/Can I pay 2nd due amount today\?/g)).toHaveLength(1)
+  })
+
+  it('stores very long messages truncated to 1000 chars', async () => {
+    aiSays('normal')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'x'.repeat(5000) })
+    expect(String(tickets()[0].last_message_text)).toHaveLength(1000)
+  })
+
+  it('passes the academy custom rules to the AI', async () => {
+    h.db.tables.triage_settings = [settings({ instructions: 'ICAI exam forms are HIGH' })]
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    expect(h.generateReply.mock.calls[0][0].systemPrompt).toContain('ICAI exam forms are HIGH')
+  })
+})
+
+describe('robustness', () => {
+  it('handles the insert race (two messages at once) by updating the existing ticket', async () => {
+    // Simulate another webhook inserting first: our insert hits the
+    // unique index, then we must fold into the existing ticket.
+    h.db.onInsert = (table) => {
+      if (table !== 'tickets') return null
+      h.db.tables.tickets.push({
+        id: 't-race', account_id: ACCOUNT, conversation_id: 'conv-1', status: 'open',
+        priority: 'low', message_count: 1, alert_sent_at: null,
+      })
+      h.db.onInsert = undefined
+      return { code: '23505', message: 'duplicate key' }
+    }
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()).toHaveLength(1)
+    expect(tickets()[0]).toMatchObject({ id: 't-race', priority: 'high', message_count: 2 })
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it('never throws, even if the database is down', async () => {
+    h.db.failTable = 'triage_settings'
+    await expect(dispatchInboundToTriage(ARGS)).resolves.toBeUndefined()
+  })
+
+  it('never throws if the ticket insert fails for another reason', async () => {
+    h.db.onInsert = () => ({ code: '42P01', message: 'relation "tickets" does not exist' })
+    aiSays('high')
+    await expect(dispatchInboundToTriage(ARGS)).resolves.toBeUndefined()
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+})
