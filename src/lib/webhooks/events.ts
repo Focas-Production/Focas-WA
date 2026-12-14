@@ -16,6 +16,8 @@ export const WEBHOOK_EVENTS = [
   'message.status_updated', // a sent message advanced (sent/delivered/read)
   'conversation.created', // a new conversation was opened for a contact
   'contact.created', // a new contact appeared (inbound, API, or send-to-phone)
+  'ticket.created', // AI triage opened a support ticket for a conversation
+  'ticket.updated', // a ticket changed (new message, priority, status, alert)
 ] as const;
 
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
@@ -34,6 +36,9 @@ export const WEBHOOK_EVENT_DESCRIPTIONS: Record<WebhookEvent, string> = {
     'A message you sent changed delivery status (sent/delivered/read/failed)',
   'conversation.created': 'A new conversation was opened',
   'contact.created': 'A new contact was created',
+  'ticket.created': 'AI triage opened a support ticket (priority, summary, contact)',
+  'ticket.updated':
+    'A support ticket changed (new message, priority, status or alert)',
 };
 
 /** Type-narrow an unknown value into a valid `WebhookEvent`. */

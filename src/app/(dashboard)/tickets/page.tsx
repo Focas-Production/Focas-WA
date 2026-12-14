@@ -9,6 +9,7 @@ import {
   Loader2,
   MessageSquare,
   Settings2,
+  StickyNote,
   Ticket as TicketIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { TriageSettingsDialog } from "@/components/tickets/triage-settings-dialog";
+import { TicketNotes, type TicketNoteView } from "@/components/tickets/ticket-notes";
 
 type Priority = "high" | "normal" | "low";
 type Status = "open" | "in_progress" | "resolved";
@@ -68,7 +70,9 @@ const SELECT_CLASS =
 
 export default function TicketsPage() {
   const router = useRouter();
-  const { accountId, user, canEditSettings } = useAuth();
+  const { accountId, user, canEditSettings, canManageMembers, canSendMessages } = useAuth();
+  const [notesByTicket, setNotesByTicket] = useState<Record<string, TicketNoteView[]>>({});
+  const [openNotes, setOpenNotes] = useState<Set<string>>(new Set());
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
@@ -99,7 +103,7 @@ export default function TicketsPage() {
   }, [accountId]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+     
     loadTriage();
     fetch("/api/ai/config")
       .then((r) => (r.ok ? r.json() : null))
@@ -151,11 +155,46 @@ export default function TicketsPage() {
       return;
     }
     setError(null);
-    setTickets((data ?? []) as Ticket[]);
+    const rows = (data ?? []) as Ticket[];
+    setTickets(rows);
+
+    // Notes in a separate query so a missing notes table (migration 057
+    // not applied yet) never breaks the ticket list.
+    const ids = rows.map((r) => r.id);
+    if (ids.length === 0) {
+      setNotesByTicket({});
+      return;
+    }
+    // Batched — hundreds of uuids in one GET URL can exceed proxy limits.
+    const supabase = createClient();
+    const notes: TicketNoteView[] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data: batch, error: notesErr } = await supabase
+        .from("ticket_notes")
+        .select("id, ticket_id, body, author_id, author_name, source, created_at")
+        .in("ticket_id", ids.slice(i, i + 100))
+        .order("created_at", { ascending: true });
+      if (notesErr) break; // e.g. migration 057 not applied — show tickets without notes
+      notes.push(...((batch ?? []) as TicketNoteView[]));
+    }
+    const grouped: Record<string, TicketNoteView[]> = {};
+    for (const n of notes) {
+      (grouped[n.ticket_id] ??= []).push(n);
+    }
+    setNotesByTicket(grouped);
   }, [accountId, statusFilter]);
 
+  const toggleNotes = useCallback((id: string) => {
+    setOpenNotes((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+     
     load();
   }, [load]);
 
@@ -200,33 +239,23 @@ export default function TicketsPage() {
 
   const updateTicket = useCallback(
     async (id: string, patch: Partial<Pick<Ticket, "status" | "priority">>) => {
-      const update: Record<string, unknown> = { ...patch };
-      if (patch.status === "resolved") {
-        update.resolved_at = new Date().toISOString();
-        update.resolved_by = user?.id ?? null;
-      } else if (patch.status) {
-        update.resolved_at = null;
-        update.resolved_by = null;
-      }
       setTickets((prev) =>
         prev?.map((t) => (t.id === id ? { ...t, ...patch } : t)) ?? prev,
       );
-      const { error: updErr } = await createClient()
-        .from("tickets")
-        .update(update)
-        .eq("id", id);
-      if (updErr) {
-        // Re-opening fails if the conversation already has a newer open
-        // ticket (one open ticket per conversation).
-        toast.error(
-          updErr.code === "23505"
-            ? "This conversation already has an open ticket."
-            : `Failed to update ticket: ${updErr.message}`,
-        );
+      // Through the server so the change also fires the ticket.updated
+      // webhook (keeps the LMS admin in sync).
+      const res = await fetch(`/api/tickets/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        toast.error(body.error ?? "Failed to update ticket");
       }
       load();
     },
-    [load, user?.id],
+    [load],
   );
 
   return (
@@ -337,7 +366,8 @@ export default function TicketsPage() {
       ) : (
         <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {visible.map((t) => (
-            <div key={t.id} className="flex flex-col gap-3 p-4 md:flex-row md:items-start">
+            <div key={t.id} className="space-y-3 p-4">
+            <div className="flex flex-col gap-3 md:flex-row md:items-start">
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
@@ -428,7 +458,27 @@ export default function TicketsPage() {
                   <MessageSquare className="h-4 w-4" />
                   Open chat
                 </Button>
+                <Button
+                  size="sm"
+                  variant={openNotes.has(t.id) ? "default" : "outline"}
+                  onClick={() => toggleNotes(t.id)}
+                  aria-expanded={openNotes.has(t.id)}
+                >
+                  <StickyNote className="h-4 w-4" />
+                  Notes{notesByTicket[t.id]?.length ? ` (${notesByTicket[t.id].length})` : ""}
+                </Button>
               </div>
+            </div>
+            {openNotes.has(t.id) ? (
+              <TicketNotes
+                ticketId={t.id}
+                notes={notesByTicket[t.id] ?? []}
+                currentUserId={user?.id ?? null}
+                isAdmin={canManageMembers}
+                canWrite={canSendMessages}
+                onChanged={load}
+              />
+            ) : null}
             </div>
           ))}
         </div>

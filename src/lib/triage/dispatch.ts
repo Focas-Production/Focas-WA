@@ -13,6 +13,7 @@ import {
   type TriageResult,
 } from './classify'
 import { sendHighPriorityAlert } from './alert'
+import { emitTicketEvent } from '@/lib/tickets/server'
 
 /** How many recent text messages the classifier sees. */
 const TRIAGE_CONTEXT_MESSAGES = 10
@@ -79,8 +80,9 @@ export async function dispatchInboundToTriage(args: TriageArgs): Promise<void> {
     }
 
     const result = await classify(db, args, settings.instructions)
-    const ticket = await upsertTicket(db, args, result)
-    if (!ticket) return
+    const upserted = await upsertTicket(db, args, result)
+    if (!upserted) return
+    const { ticket, created } = upserted
 
     if (
       ticket.priority === 'high' &&
@@ -91,6 +93,15 @@ export async function dispatchInboundToTriage(args: TriageArgs): Promise<void> {
     ) {
       await alertOnce(db, args, ticket.id, settings, result)
     }
+
+    // Tell webhook subscribers (e.g. the LMS admin) — after the alert
+    // step so the payload carries the final alert state.
+    await emitTicketEvent(
+      db,
+      args.accountId,
+      ticket.id,
+      created ? 'ticket.created' : 'ticket.updated',
+    )
   } catch (err) {
     console.error('[triage] dispatch failed:', err)
   }
@@ -170,7 +181,7 @@ async function upsertTicket(
   db: SupabaseClient,
   args: TriageArgs,
   result: TriageResult,
-): Promise<OpenTicket | null> {
+): Promise<{ ticket: OpenTicket; created: boolean } | null> {
   const now = new Date().toISOString()
   const lastMessage = args.latestText.slice(0, 1000)
 
@@ -197,7 +208,7 @@ async function upsertTicket(
       })
       .select('id, priority, message_count, alert_sent_at')
       .single<OpenTicket>()
-    if (!error && data) return data
+    if (!error && data) return { ticket: data, created: true }
     // 23505 = a concurrent inbound opened the ticket first; update it.
     if (error?.code !== '23505') {
       console.error('[triage] ticket insert failed:', error)
@@ -231,7 +242,7 @@ async function upsertTicket(
     console.error('[triage] ticket update failed:', error)
     return null
   }
-  return data
+  return data ? { ticket: data, created: false } : null
 }
 
 async function alertOnce(

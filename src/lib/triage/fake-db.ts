@@ -16,9 +16,11 @@ export interface FakeDb {
 
 class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
   private filters: Filter[] = []
-  private op: 'select' | 'insert' | 'update' | 'upsert' = 'select'
+  private op: 'select' | 'insert' | 'update' | 'upsert' | 'delete' = 'select'
   private payload: Row | null = null
   private returning = false
+  private orders: { col: string; asc: boolean }[] = []
+  private max: number | null = null
   constructor(
     private db: FakeDb,
     private table: string,
@@ -47,6 +49,10 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
     this.payload = row
     return this
   }
+  delete() {
+    this.op = 'delete'
+    return this
+  }
   eq(col: string, v: unknown) {
     this.filters.push((r) => r[col] === v)
     return this
@@ -63,10 +69,16 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
     this.filters.push((r) => vs.includes(r[col]))
     return this
   }
-  order() {
+  gte(col: string, v: unknown) {
+    this.filters.push((r) => String(r[col]) >= String(v))
     return this
   }
-  limit() {
+  order(col: string, opts: { ascending?: boolean } = {}) {
+    this.orders.push({ col, asc: opts.ascending !== false })
+    return this
+  }
+  limit(n: number) {
+    this.max = n
     return this
   }
   private run(): { data: Row[]; error: { code: string; message: string } | null } {
@@ -90,13 +102,31 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
       hit.forEach((r) => Object.assign(r, this.payload))
       return { data: hit, error: null }
     }
+    if (this.op === 'delete') {
+      const keep = this.rows().filter((r) => !match(r))
+      const removed = this.rows().length - keep.length
+      this.db.tables[this.table] = keep
+      return { data: Array(removed).fill({}), error: null }
+    }
     if (this.op === 'upsert') {
       const existing = this.rows().find((r) => r.account_id === this.payload!.account_id)
       if (existing) Object.assign(existing, this.payload)
       else this.rows().push({ ...this.payload })
       return { data: [], error: null }
     }
-    return { data: this.rows().filter(match), error: null }
+    let out = this.rows().filter(match)
+    if (this.orders.length) {
+      out = [...out].sort((a, b) => {
+        for (const o of this.orders) {
+          const x = String(a[o.col] ?? '')
+          const y = String(b[o.col] ?? '')
+          if (x !== y) return (x < y ? -1 : 1) * (o.asc ? 1 : -1)
+        }
+        return 0
+      })
+    }
+    if (this.max != null) out = out.slice(0, this.max)
+    return { data: out, error: null }
   }
   maybeSingle() {
     const { data, error } = this.run()

@@ -23,6 +23,8 @@ vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: () => ({ success: h.rateLimitOk }),
 }))
 vi.mock('./alert', () => ({ sendHighPriorityAlert: h.sendHighPriorityAlert }))
+const emitTicketEvent = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/tickets/server', () => ({ emitTicketEvent }))
 // If anything in the triage path ever tried to message the customer it
 // would go through one of these — they must never be called.
 const customerSend = vi.hoisted(() => vi.fn())
@@ -443,6 +445,42 @@ describe('message content', () => {
     aiSays('high')
     await dispatchInboundToTriage(ARGS)
     expect(h.generateReply.mock.calls[0][0].systemPrompt).toContain('ICAI exam forms are HIGH')
+  })
+})
+
+describe('webhook events (LMS sync)', () => {
+  it('emits ticket.created for a new ticket, then ticket.updated for later messages', async () => {
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    aiSays('none')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'ok' })
+    const id = tickets()[0].id
+    expect(emitTicketEvent.mock.calls.map((c) => [c[2], c[3]])).toEqual([
+      [id, 'ticket.created'],
+      [id, 'ticket.updated'],
+    ])
+  })
+
+  it('emits after the alert step so the payload has the alert state', async () => {
+    const order: string[] = []
+    h.sendHighPriorityAlert.mockImplementationOnce(async () => {
+      order.push('alert')
+      return 'wamid'
+    })
+    emitTicketEvent.mockImplementationOnce(async () => {
+      order.push('emit')
+    })
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    expect(order).toEqual(['alert', 'emit'])
+  })
+
+  it('emits nothing when no ticket is created (greeting) or triage is off', async () => {
+    aiSays('none')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'hi' })
+    h.db.tables.triage_settings = [settings({ enabled: false })]
+    await dispatchInboundToTriage(ARGS)
+    expect(emitTicketEvent).not.toHaveBeenCalled()
   })
 })
 
