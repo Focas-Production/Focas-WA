@@ -158,8 +158,8 @@ describe('ticket creation and priority', () => {
   })
 
   it('creates LOW / NORMAL tickets without any alert', async () => {
-    aiSays('low', 'Said good morning', 'greeting')
-    await dispatchInboundToTriage({ ...ARGS, latestText: 'Good morning mam' })
+    aiSays('low', 'Will send documents later', 'update')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'I will send documents later' })
     expect(tickets()[0].priority).toBe('low')
     aiSays('normal')
     await dispatchInboundToTriage({ ...ARGS, conversationId: 'conv-2' })
@@ -169,17 +169,17 @@ describe('ticket creation and priority', () => {
 
   it('keeps ONE open ticket per conversation and counts messages', async () => {
     aiSays('low')
-    await dispatchInboundToTriage({ ...ARGS, latestText: 'Good morning mam' })
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'I will send documents later' })
     aiSays('low')
-    await dispatchInboundToTriage({ ...ARGS, latestText: 'hello?' })
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'any update on this?' })
     expect(tickets()).toHaveLength(1)
     expect(tickets()[0].message_count).toBe(2)
-    expect(tickets()[0].last_message_text).toBe('hello?')
+    expect(tickets()[0].last_message_text).toBe('any update on this?')
   })
 
-  it('escalates LOW → HIGH (greeting, then payment question) and alerts', async () => {
-    aiSays('low', 'Said good morning', 'greeting')
-    await dispatchInboundToTriage({ ...ARGS, latestText: 'Good morning mam' })
+  it('escalates LOW → HIGH (info update, then payment question) and alerts', async () => {
+    aiSays('low', 'Will send documents later', 'update')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'I will send documents later' })
     aiSays('high', 'Wants to pay 2nd due today')
     await dispatchInboundToTriage(ARGS)
     expect(tickets()).toHaveLength(1)
@@ -194,7 +194,6 @@ describe('ticket creation and priority', () => {
   it('never downgrades an open HIGH ticket (e.g. student then says "ok thanks")', async () => {
     aiSays('high', 'Wants to pay 2nd due today')
     await dispatchInboundToTriage(ARGS)
-    aiSays('low', 'Said thanks', 'greeting')
     await dispatchInboundToTriage({ ...ARGS, latestText: 'ok thanks' })
     expect(tickets()[0]).toMatchObject({
       priority: 'high',
@@ -252,15 +251,14 @@ describe('ticket creation and priority', () => {
 describe('only messages with intent become tickets', () => {
   it('greeting / thanks / ok / emoji → NO ticket', async () => {
     for (const text of ['Good morning mam', 'thanks', 'ok', '🙏']) {
-      aiSays('none', '', 'greeting')
       await dispatchInboundToTriage({ ...ARGS, latestText: text })
     }
     expect(tickets()).toHaveLength(0)
+    expect(h.generateReply).not.toHaveBeenCalled() // word list, no AI cost
     expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
   })
 
   it('greeting first, then a real request → one ticket from the request', async () => {
-    aiSays('none', '', 'greeting')
     await dispatchInboundToTriage({ ...ARGS, latestText: 'Good morning mam' })
     expect(tickets()).toHaveLength(0)
     aiSays('high', 'Wants to pay 2nd due today')
@@ -273,7 +271,6 @@ describe('only messages with intent become tickets', () => {
   it('"ok thanks" on an open ticket is recorded but changes nothing else', async () => {
     aiSays('normal', 'Asks for class schedule', 'class')
     await dispatchInboundToTriage({ ...ARGS, latestText: 'When is the next class?' })
-    aiSays('none', 'Said thanks', 'greeting')
     await dispatchInboundToTriage({ ...ARGS, latestText: 'ok thanks' })
     expect(tickets()).toHaveLength(1)
     expect(tickets()[0]).toMatchObject({
@@ -289,7 +286,6 @@ describe('only messages with intent become tickets', () => {
     aiSays('high')
     await dispatchInboundToTriage(ARGS)
     tickets()[0].status = 'resolved'
-    aiSays('none', '', 'greeting')
     await dispatchInboundToTriage({ ...ARGS, latestText: 'Thank you mam' })
     expect(tickets()).toHaveLength(1)
     expect(tickets()[0].status).toBe('resolved')
@@ -313,13 +309,23 @@ describe('WhatsApp alert on/off switch', () => {
     expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
   })
 
-  it('alert switched back ON → the next message on that HIGH ticket sends the alert', async () => {
+  it('alert switched back ON → a non-HIGH follow-up ("hello?") does NOT alert', async () => {
     h.db.tables.triage_settings = [settings({ alert_enabled: false })]
     aiSays('high')
     await dispatchInboundToTriage(ARGS)
     h.db.tables.triage_settings = [settings({ alert_enabled: true })]
-    aiSays('none')
-    await dispatchInboundToTriage({ ...ARGS, latestText: 'hello?' })
+    aiSays('normal')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'any update?' })
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+
+  it('alert switched back ON → the next HIGH message on that ticket sends the alert', async () => {
+    h.db.tables.triage_settings = [settings({ alert_enabled: false })]
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    h.db.tables.triage_settings = [settings({ alert_enabled: true })]
+    aiSays('high')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'Payment failed, please help' })
     expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
   })
 
@@ -356,7 +362,7 @@ describe('alerts', () => {
     expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
   })
 
-  it('records a failed alert and retries it on the next message', async () => {
+  it('records a failed alert and retries it on the next HIGH message only', async () => {
     h.sendHighPriorityAlert.mockRejectedValueOnce(new Error('Insufficient wallet balance'))
     aiSays('high')
     await dispatchInboundToTriage(ARGS)
@@ -364,7 +370,12 @@ describe('alerts', () => {
     expect(tickets()[0].alert_error).toBe('Insufficient wallet balance')
 
     aiSays('low')
-    await dispatchInboundToTriage({ ...ARGS, latestText: 'hello?' })
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'any update?' })
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1) // low follow-up: no retry
+    expect(tickets()[0].alert_error).toBe('Insufficient wallet balance') // still visible
+
+    aiSays('high')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'please reply, payment is urgent' })
     expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(2)
     expect(tickets()[0].alert_sent_at).toBeTruthy()
     expect(tickets()[0].alert_error).toBeNull()
@@ -513,6 +524,184 @@ describe('robustness', () => {
     h.db.onInsert = () => ({ code: '42P01', message: 'relation "tickets" does not exist' })
     aiSays('high')
     await expect(dispatchInboundToTriage(ARGS)).resolves.toBeUndefined()
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+})
+
+describe('files / photos / voice notes without any text', () => {
+  const PDF = { ...ARGS, latestText: '[document: CA Ashwin Srinivasan Updated Resume.pdf.pdf]', mediaOnly: true }
+
+  it('exact production case: installment ticket resolved, then a PDF → LOW ticket, no AI, no alert', async () => {
+    aiSays('high', 'Student is asking whether they can pay the 2nd installment.')
+    await dispatchInboundToTriage(ARGS)
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+    tickets()[0].status = 'resolved'
+
+    await dispatchInboundToTriage(PDF)
+    expect(h.generateReply).toHaveBeenCalledTimes(1) // only for the first message
+    expect(tickets()).toHaveLength(2)
+    expect(tickets()[1]).toMatchObject({
+      priority: 'low',
+      category: 'attachment',
+      summary: 'Student sent a document (CA Ashwin Srinivasan Updated Resume.pdf.pdf) without any message.',
+    })
+    expect(tickets()[1].summary).not.toMatch(/installment/)
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1) // no second alert
+  })
+
+  it('a file on an open ticket is recorded but never changes priority or summary', async () => {
+    aiSays('normal', 'Asks for the class schedule')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'When is the next class?' })
+    await dispatchInboundToTriage(PDF)
+    expect(tickets()).toHaveLength(1)
+    expect(tickets()[0]).toMatchObject({
+      priority: 'normal',
+      summary: 'Asks for the class schedule',
+      last_message_text: PDF.latestText,
+      message_count: 2,
+    })
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+  })
+
+  it('a voice note alone opens a LOW ticket and never alerts', async () => {
+    await dispatchInboundToTriage({ ...ARGS, latestText: '[audio]', mediaOnly: true })
+    expect(tickets()[0]).toMatchObject({ priority: 'low', summary: 'Student sent a voice message without any message.' })
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+    expect(h.generateReply).not.toHaveBeenCalled()
+  })
+
+  it('a photo WITH a caption still goes to the AI and can be HIGH', async () => {
+    aiSays('high', 'Payment failed, shared screenshot')
+    await dispatchInboundToTriage({ ...ARGS, latestText: '[image] payment failed', mediaOnly: false })
+    expect(tickets()[0].priority).toBe('high')
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it('media-only respects the Tickets OFF switch', async () => {
+    h.db = createFakeDb({ triage_settings: [settings({ enabled: false })], tickets: [] })
+    await dispatchInboundToTriage(PDF)
+    expect(tickets()).toHaveLength(0)
+  })
+})
+
+describe('stickers / locations / contact cards alone', () => {
+  for (const latestText of ['[sticker]', '[location]', '[contacts]', '[unsupported]']) {
+    it(`${latestText} with no open ticket → no ticket, no AI, no alert`, async () => {
+      await dispatchInboundToTriage({ ...ARGS, latestText, mediaOnly: true })
+      expect(tickets()).toHaveLength(0)
+      expect(h.generateReply).not.toHaveBeenCalled()
+      expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+      expect(emitTicketEvent).not.toHaveBeenCalled()
+    })
+  }
+
+  it('a sticker on an open HIGH ticket is recorded, priority stays, no second alert', async () => {
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    await dispatchInboundToTriage({ ...ARGS, latestText: '[sticker]', mediaOnly: true })
+    expect(tickets()).toHaveLength(1)
+    expect(tickets()[0]).toMatchObject({ priority: 'high', last_message_text: '[sticker]', message_count: 2 })
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it('photo / video / voice note / document alone each open a LOW ticket', async () => {
+    const kinds = ['[image]', '[video]', '[audio]', '[document: fee.pdf]']
+    for (const [i, latestText] of kinds.entries()) {
+      await dispatchInboundToTriage({ ...ARGS, conversationId: `conv-m${i}`, latestText, mediaOnly: true })
+    }
+    expect(tickets().map((t) => t.priority)).toEqual(['low', 'low', 'low', 'low'])
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+})
+
+describe('word list skips the AI for greetings / thanks / ok / emoji', () => {
+  it('no AI call, no ticket, no alert, no webhook for plain small talk', async () => {
+    for (const text of ['hi', 'Hello sir', 'ok', 'Okkkk mam', 'thank you so much sir', '👍', '🙏🏽🙏🏽', 'good night']) {
+      await dispatchInboundToTriage({ ...ARGS, latestText: text })
+    }
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.logAiUsage).not.toHaveBeenCalled()
+    expect(tickets()).toHaveLength(0)
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+    expect(emitTicketEvent).not.toHaveBeenCalled()
+  })
+
+  it('"ok thanks" on an open HIGH ticket: recorded, no AI, priority + summary kept', async () => {
+    aiSays('high', 'Wants to pay 2nd due today')
+    await dispatchInboundToTriage(ARGS)
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'ok thanks 👍' })
+    expect(h.generateReply).toHaveBeenCalledTimes(1)
+    expect(tickets()).toHaveLength(1)
+    expect(tickets()[0]).toMatchObject({
+      priority: 'high',
+      summary: 'Wants to pay 2nd due today',
+      last_message_text: 'ok thanks 👍',
+      message_count: 2,
+    })
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+    expect(emitTicketEvent).toHaveBeenLastCalledWith(expect.anything(), ACCOUNT, tickets()[0].id, 'ticket.updated')
+  })
+
+  it('messages with real intent still go to the AI', async () => {
+    for (const text of ['ok but my payment failed', 'hi can I pay 2nd installment', 'not ok', 'yes', 'done', '?']) {
+      aiSays('none')
+      await dispatchInboundToTriage({ ...ARGS, latestText: text })
+    }
+    expect(h.generateReply).toHaveBeenCalledTimes(6)
+  })
+
+  it('word list still respects the Tickets OFF switch (nothing happens)', async () => {
+    h.db = createFakeDb({ triage_settings: [settings({ enabled: false })], tickets: [] })
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'thanks' })
+    expect(tickets()).toHaveLength(0)
+    expect(h.generateReply).not.toHaveBeenCalled()
+  })
+})
+
+describe('template is sent ONLY for a HIGH message', () => {
+  const manualHigh = () => {
+    // staff set this ticket HIGH by hand (CRM or LMS); no alert sent yet
+    h.db.tables.tickets = [
+      {
+        id: 't-1', account_id: ACCOUNT, conversation_id: 'conv-1', status: 'open',
+        priority: 'high', message_count: 1, alert_sent_at: null, summary: 'Set high by staff',
+      },
+    ]
+  }
+
+  for (const [label, msg, ai] of [
+    ['"ok" (word list, no AI)', { latestText: 'ok' }, null],
+    ['a PDF without text', { latestText: '[document: a.pdf]', mediaOnly: true }, null],
+    ['a sticker', { latestText: '[sticker]', mediaOnly: true }, null],
+    ['a MEDIUM question', { latestText: 'When is the next class?' }, 'normal'],
+    ['a LOW update', { latestText: 'I will join next week' }, 'low'],
+    ['AI failure (falls back to Medium)', { latestText: 'some question' }, 'throw'],
+  ] as const) {
+    it(`manually-HIGH ticket + ${label} → NO template`, async () => {
+      manualHigh()
+      if (ai === 'throw') h.generateReply.mockRejectedValueOnce(new Error('AI down'))
+      else if (ai) aiSays(ai)
+      await dispatchInboundToTriage({ ...ARGS, ...msg })
+      expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+      expect(tickets()[0].priority).toBe('high') // never downgraded
+      expect(tickets()[0].alert_sent_at ?? null).toBeNull()
+    })
+  }
+
+  it('manually-HIGH ticket + a HIGH message → template sent once, with that message', async () => {
+    manualHigh()
+    aiSays('high', 'Payment failed twice')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'payment failed twice' })
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+    const [, , , details] = h.sendHighPriorityAlert.mock.calls[0]
+    expect(details).toMatchObject({ summary: 'Payment failed twice', latestMessage: 'payment failed twice' })
+  })
+
+  it('MEDIUM / LOW / none new tickets never send a template', async () => {
+    for (const [i, p] of (['normal', 'low', 'none'] as const).entries()) {
+      aiSays(p)
+      await dispatchInboundToTriage({ ...ARGS, conversationId: `conv-p${i}`, latestText: `question ${i}` })
+    }
     expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
   })
 })

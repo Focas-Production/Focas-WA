@@ -10,6 +10,7 @@ import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchInboundToTriage } from '@/lib/triage/dispatch'
+import { triageInputFor } from '@/lib/triage/inbound'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import {
   buildOrderSummary,
@@ -1667,7 +1668,7 @@ async function processMessage(
     contactId: contactRecord.id,
     contactName: contactRecord.name ?? contactName,
     contactPhone: contactRecord.phone ?? senderPhone,
-    latestText: inboundText.trim() || `[${message.type}]`,
+    ...triageInputFor(message, inboundText),
   })
   if (!flowConsumed && !interactiveReplyId && inboundText.trim()) {
     await dispatchInboundToAiReply({

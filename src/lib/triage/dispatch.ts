@@ -13,6 +13,8 @@ import {
   type TriageResult,
 } from './classify'
 import { sendHighPriorityAlert } from './alert'
+import { mediaOnlySummary, mediaOpensTicket } from './inbound'
+import { isSmallTalk } from './small-talk'
 import { emitTicketEvent } from '@/lib/tickets/server'
 
 /** How many recent text messages the classifier sees. */
@@ -29,6 +31,9 @@ interface TriageArgs {
   contactPhone: string
   /** Text of the inbound message, or a `[image]`-style placeholder. */
   latestText: string
+  /** File/photo/voice note with no words from the student — skips the
+   *  AI (nothing to read) and never raises or alerts a ticket. */
+  mediaOnly?: boolean
 }
 
 interface TriageSettingsRow {
@@ -79,12 +84,20 @@ export async function dispatchInboundToTriage(args: TriageArgs): Promise<void> {
       return
     }
 
-    const result = await classify(db, args, settings.instructions)
+    const result = args.mediaOnly
+      ? await mediaOnlyResult(db, args)
+      : isSmallTalk(args.latestText)
+        ? SMALL_TALK_RESULT
+        : await classify(db, args, settings.instructions)
     const upserted = await upsertTicket(db, args, result)
     if (!upserted) return
     const { ticket, created } = upserted
 
+    // Alert ONLY when this message itself is HIGH (AI verdict) — never
+    // for an "ok" / file / sticker that lands on a ticket someone set
+    // HIGH by hand, so the template always describes a real urgent ask.
     if (
+      result.priority === 'high' &&
       ticket.priority === 'high' &&
       !ticket.alert_sent_at &&
       settings.alert_enabled !== false &&
@@ -104,6 +117,32 @@ export async function dispatchInboundToTriage(args: TriageArgs): Promise<void> {
     )
   } catch (err) {
     console.error('[triage] dispatch failed:', err)
+  }
+}
+
+/** "hi" / "ok" / "thanks" / "👍" — no AI call. 'none' never opens a
+ *  ticket; on an open ticket it's only recorded as the latest message. */
+const SMALL_TALK_RESULT: TriageResult = {
+  priority: 'none',
+  category: 'greeting',
+  summary: '',
+  reason: 'Greeting / thanks / acknowledgement — skipped AI',
+}
+
+/** No AI for a bare attachment: on an open ticket it's just recorded as
+ *  the latest message ('none' never changes priority/summary); otherwise
+ *  a real file opens a LOW ticket so staff still see it (stickers /
+ *  locations open nothing). Low never alerts. */
+async function mediaOnlyResult(
+  db: SupabaseClient,
+  args: TriageArgs,
+): Promise<TriageResult> {
+  const open = await findOpenTicket(db, args.conversationId)
+  return {
+    priority: open || !mediaOpensTicket(args.latestText) ? 'none' : 'low',
+    category: 'attachment',
+    summary: mediaOnlySummary(args.latestText),
+    reason: 'Attachment without any text — review the file in the chat',
   }
 }
 

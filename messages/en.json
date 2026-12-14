@@ -2055,7 +2055,9 @@
         "template_message_failed": "Template Message Failed",
         "message_status_updated": "Message Status Updated",
         "conversation_created": "Conversation Created",
-        "contact_created": "Contact Created"
+        "contact_created": "Contact Created",
+        "ticket_created": "Ticket Created",
+        "ticket_updated": "Ticket Updated"
       },
       "eventDescriptions": {
         "message_received": "An inbound message was received from a contact",
@@ -2065,7 +2067,9 @@
         "template_message_failed": "A template message failed to send or to be delivered",
         "message_status_updated": "A message you sent changed delivery status (sent/delivered/read/failed)",
         "conversation_created": "A new conversation was opened",
-        "contact_created": "A new contact was created (inbound message or API)"
+        "contact_created": "A new contact was created (inbound message or API)",
+        "ticket_created": "AI triage opened a new support ticket",
+        "ticket_updated": "A ticket changed (priority, status, new message or note)"
       },
       "cancel": "Cancel",
       "saving": "Saving…",

@@ -69,9 +69,20 @@ describe('prompt building', () => {
     const [earlier, latest] = t.split('LATEST student message(s)')
     expect(earlier).toContain('Staff: Your pending 2nd installment is 20,000')
     expect(earlier).toContain('Student: what is the fee?')
-    expect(latest).toContain('Student: ok')
+    expect(earlier).toContain('Student: ok')
     expect(latest).toContain('Student: Can I pay 2nd installment?')
     expect(latest).not.toContain('20,000')
+  })
+
+  it('an older unanswered question is context, not "latest", when a file arrives', () => {
+    const t = buildTranscript([
+      { role: 'user', content: 'Can I pay 2nd installment?' },
+      { role: 'user', content: '[document: Resume.pdf]' },
+    ])
+    const [earlier, latest] = t.split('LATEST student message(s)')
+    expect(earlier).toContain('Can I pay 2nd installment?')
+    expect(latest).toContain('[document: Resume.pdf]')
+    expect(latest).not.toContain('installment')
   })
 
   it('handles a chat with only student messages (no earlier section)', () => {

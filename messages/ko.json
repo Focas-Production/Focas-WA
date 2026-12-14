@@ -2054,7 +2054,9 @@
         "template_message_failed": "템플릿 메시지 실패",
         "message_status_updated": "메시지 상태 변경",
         "conversation_created": "대화 생성",
-        "contact_created": "연락처 생성"
+        "contact_created": "연락처 생성",
+        "ticket_created": "티켓 생성",
+        "ticket_updated": "티켓 업데이트"
       },
       "eventDescriptions": {
         "message_received": "연락처로부터 인바운드 메시지를 받았습니다",
@@ -2064,7 +2066,9 @@
         "template_message_failed": "템플릿 메시지 전송 또는 도달에 실패했습니다",
         "message_status_updated": "보낸 메시지의 전송 상태가 변경되었습니다 (전송/도착/읽음/실패)",
         "conversation_created": "새 대화가 열렸습니다",
-        "contact_created": "새 연락처가 생성되었습니다 (인바운드 메시지 또는 API)"
+        "contact_created": "새 연락처가 생성되었습니다 (인바운드 메시지 또는 API)",
+        "ticket_created": "AI 분류로 새 지원 티켓이 생성되었습니다",
+        "ticket_updated": "티켓이 변경되었습니다 (우선순위, 상태, 새 메시지 또는 메모)"
       },
       "cancel": "취소",
       "saving": "저장 중…",

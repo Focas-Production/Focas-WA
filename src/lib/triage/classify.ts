@@ -50,10 +50,11 @@ export function buildTriagePrompt(instructions?: string | null): string {
 /** Flatten the chat into a single transcript so the classifier sees one
  *  user turn (works the same on OpenAI and Anthropic). */
 export function buildTranscript(messages: ChatMessage[]): string {
-  // The trailing run of student messages is what we classify + summarise;
-  // everything before it is context only.
-  let split = messages.length
-  while (split > 0 && messages[split - 1].role === 'user') split--
+  // Only the message that just arrived is classified + summarised.
+  // Everything before it — including older unanswered student messages,
+  // which already got their own triage — is context only.
+  const lastIsStudent = messages.length > 0 && messages[messages.length - 1].role === 'user'
+  const split = lastIsStudent ? messages.length - 1 : messages.length
   const line = (m: ChatMessage) =>
     `${m.role === 'user' ? 'Student' : 'Staff'}: ${m.content}`
   const earlier = messages.slice(0, split).map(line)
