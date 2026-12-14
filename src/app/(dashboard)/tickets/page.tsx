@@ -48,6 +48,13 @@ const PRIORITY_STYLE: Record<Priority, string> = {
   low: "border-border bg-muted text-muted-foreground",
 };
 
+/** DB stores 'normal'; the team calls it Medium. */
+const PRIORITY_LABEL: Record<Priority, string> = {
+  high: "High",
+  normal: "Medium",
+  low: "Low",
+};
+
 const STATUS_LABEL: Record<Status, string> = {
   open: "Open",
   in_progress: "In progress",
@@ -57,7 +64,7 @@ const STATUS_LABEL: Record<Status, string> = {
 type StatusFilter = "active" | "resolved" | "all";
 
 const SELECT_CLASS =
-  "h-8 rounded-md border border-input bg-transparent px-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
+  "h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground [&>option]:bg-popover [&>option]:text-popover-foreground focus:outline-none focus:ring-2 focus:ring-ring";
 
 export default function TicketsPage() {
   const router = useRouter();
@@ -70,20 +77,23 @@ export default function TicketsPage() {
   // Triage on/off + setup state shown in the header.
   const [triage, setTriage] = useState<{
     enabled: boolean;
+    alertEnabled: boolean;
     hasAlert: boolean;
   } | null>(null);
   const [hasAiKey, setHasAiKey] = useState<boolean | null>(null);
-  const [toggling, setToggling] = useState(false);
+  const [toggling, setToggling] = useState<null | "enabled" | "alert_enabled">(null);
 
   const loadTriage = useCallback(async () => {
     if (!accountId) return;
     const { data } = await createClient()
       .from("triage_settings")
-      .select("enabled, alert_phone, alert_template_name")
+      .select("*")
       .eq("account_id", accountId)
       .maybeSingle();
     setTriage({
       enabled: !!data?.enabled,
+      // Missing column (migration 056 not applied) reads as ON.
+      alertEnabled: data?.alert_enabled !== false,
       hasAlert: !!(data?.alert_phone && data?.alert_template_name),
     });
   }, [accountId]);
@@ -97,19 +107,28 @@ export default function TicketsPage() {
       .catch(() => setHasAiKey(null));
   }, [loadTriage]);
 
-  const toggleTriage = useCallback(
-    async (next: boolean) => {
+  const toggleSetting = useCallback(
+    async (column: "enabled" | "alert_enabled", next: boolean) => {
       if (!accountId) return;
-      setToggling(true);
-      setTriage((prev) => (prev ? { ...prev, enabled: next } : prev));
+      setToggling(column);
+      setTriage((prev) =>
+        prev
+          ? { ...prev, [column === "enabled" ? "enabled" : "alertEnabled"]: next }
+          : prev,
+      );
       const { error: upErr } = await createClient()
         .from("triage_settings")
-        .upsert({ account_id: accountId, enabled: next });
-      setToggling(false);
+        .upsert({ account_id: accountId, [column]: next });
+      setToggling(null);
+      const what = column === "enabled" ? "Ticket system" : "WhatsApp alert";
       if (upErr) {
-        toast.error(`Failed to update: ${upErr.message}`);
+        toast.error(
+          upErr.message.includes("alert_enabled")
+            ? "Run supabase/migrations/056_triage_alert_switch.sql first."
+            : `Failed to update: ${upErr.message}`,
+        );
       } else {
-        toast.success(next ? "Ticket system turned ON" : "Ticket system turned OFF");
+        toast.success(`${what} turned ${next ? "ON" : "OFF"}`);
       }
       loadTriage();
     },
@@ -216,27 +235,26 @@ export default function TicketsPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Tickets</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            AI reads every incoming message and sorts it by priority. HIGH
-            tickets alert your staff number. Students are never auto-replied.
+            AI reads every incoming message. Only real requests become
+            tickets (greetings, &quot;ok&quot; and thanks are skipped). Students
+            are never auto-replied.
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm">
-            <span
-              className={cn(
-                "font-medium",
-                triage?.enabled ? "text-emerald-500" : "text-muted-foreground",
-              )}
-            >
-              {triage?.enabled ? "ON" : "OFF"}
-            </span>
-            <Switch
-              checked={!!triage?.enabled}
-              onCheckedChange={toggleTriage}
-              disabled={!canEditSettings || toggling || triage === null}
-              aria-label="Turn ticket system on or off"
-            />
-          </label>
+          <ToggleChip
+            label="Tickets"
+            on={!!triage?.enabled}
+            onChange={(v) => toggleSetting("enabled", v)}
+            disabled={!canEditSettings || toggling !== null || triage === null}
+          />
+          <ToggleChip
+            label="WhatsApp alert"
+            on={!!triage?.alertEnabled}
+            onChange={(v) => toggleSetting("alert_enabled", v)}
+            disabled={
+              !canEditSettings || toggling !== null || triage === null || !triage.enabled
+            }
+          />
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
             <Settings2 className="h-4 w-4" />
             Triage settings
@@ -248,10 +266,10 @@ export default function TicketsPage() {
         <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-500">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           No AI key is saved (Settings → AI). Tickets are still created, but
-          all as Normal priority and no HIGH alerts are sent.
+          all as Medium priority and no HIGH alerts are sent.
         </div>
       ) : null}
-      {triage?.enabled && !triage.hasAlert ? (
+      {triage?.enabled && triage.alertEnabled && !triage.hasAlert ? (
         <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
           <BellRing className="mt-0.5 h-4 w-4 shrink-0" />
           No alert number or template set: HIGH tickets show here but nobody is
@@ -277,7 +295,7 @@ export default function TicketsPage() {
             type="button"
             onClick={() => setPriorityFilter(p)}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium capitalize transition-colors",
+              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
               priorityFilter === p
                 ? p === "all"
                   ? "border-primary bg-primary/10 text-primary"
@@ -285,7 +303,7 @@ export default function TicketsPage() {
                 : "border-border text-muted-foreground hover:bg-muted",
             )}
           >
-            {p} ({counts[p]})
+            {p === "all" ? "All" : PRIORITY_LABEL[p]} ({counts[p]})
           </button>
         ))}
       </div>
@@ -328,7 +346,7 @@ export default function TicketsPage() {
                       PRIORITY_STYLE[t.priority],
                     )}
                   >
-                    {t.priority}
+                    {PRIORITY_LABEL[t.priority]}
                   </span>
                   <span className="font-medium text-foreground">
                     {t.contacts?.name || t.contacts?.phone || "Unknown"}
@@ -385,7 +403,7 @@ export default function TicketsPage() {
                   }
                 >
                   <option value="high">High</option>
-                  <option value="normal">Normal</option>
+                  <option value="normal">Medium</option>
                   <option value="low">Low</option>
                 </select>
                 <select
@@ -428,5 +446,37 @@ export default function TicketsPage() {
         />
       ) : null}
     </div>
+  );
+}
+
+function ToggleChip({
+  label,
+  on,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  on: boolean;
+  onChange: (on: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <span
+        className={cn(
+          "w-7 text-xs font-semibold",
+          on ? "text-emerald-500" : "text-muted-foreground",
+        )}
+      >
+        {on ? "ON" : "OFF"}
+      </span>
+      <Switch
+        checked={on}
+        onCheckedChange={onChange}
+        disabled={disabled}
+        aria-label={`Turn ${label} on or off`}
+      />
+    </label>
   );
 }

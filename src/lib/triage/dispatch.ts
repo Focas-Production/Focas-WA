@@ -36,6 +36,8 @@ interface TriageSettingsRow {
   alert_template_name: string | null
   alert_template_language: string
   instructions: string | null
+  /** Migration 056. Undefined (column not yet added) counts as ON. */
+  alert_enabled?: boolean
 }
 
 interface OpenTicket {
@@ -63,9 +65,9 @@ export async function dispatchInboundToTriage(args: TriageArgs): Promise<void> {
 
     const { data: settings } = await db
       .from('triage_settings')
-      .select(
-        'enabled, alert_phone, alert_template_name, alert_template_language, instructions',
-      )
+      // '*' (not a column list) so a deploy that lands before migration
+      // 056 still works — a missing `alert_enabled` just reads as ON.
+      .select('*')
       .eq('account_id', args.accountId)
       .maybeSingle<TriageSettingsRow>()
     if (!settings?.enabled) return
@@ -83,6 +85,7 @@ export async function dispatchInboundToTriage(args: TriageArgs): Promise<void> {
     if (
       ticket.priority === 'high' &&
       !ticket.alert_sent_at &&
+      settings.alert_enabled !== false &&
       settings.alert_phone &&
       settings.alert_template_name
     ) {
@@ -173,6 +176,11 @@ async function upsertTicket(
 
   let existing = await findOpenTicket(db, args.conversationId)
 
+  // No intent (greeting / thanks / ok) → never opens a ticket. On an
+  // already-open ticket it's still recorded as the latest message below,
+  // without touching priority or summary.
+  if (!existing && result.priority === 'none') return null
+
   if (!existing) {
     const { data, error } = await db
       .from('tickets')
@@ -199,7 +207,9 @@ async function upsertTicket(
     if (!existing) return null
   }
 
-  const escalates = PRIORITY_RANK[result.priority] >= PRIORITY_RANK[existing.priority]
+  const escalates =
+    result.priority !== 'none' &&
+    PRIORITY_RANK[result.priority] >= PRIORITY_RANK[existing.priority]
   const update: Record<string, unknown> = {
     last_message_text: lastMessage,
     last_message_at: now,

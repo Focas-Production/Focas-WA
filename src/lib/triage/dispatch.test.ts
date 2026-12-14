@@ -80,6 +80,9 @@ const tickets = () => h.db.tables.tickets ?? []
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // clearAllMocks keeps queued mockResolvedValueOnce answers; drop them
+  // so a test that never reaches the AI can't leak into the next one.
+  h.generateReply.mockReset()
   h.rateLimitOk = true
   h.db = createFakeDb({ triage_settings: [settings()], tickets: [] })
   h.loadAiConfig.mockResolvedValue(AI)
@@ -241,6 +244,97 @@ describe('ticket creation and priority', () => {
     await dispatchInboundToTriage({ ...ARGS, conversationId: 'conv-2', contactPhone: '+918888800000' })
     expect(tickets()).toHaveLength(2)
     expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('only messages with intent become tickets', () => {
+  it('greeting / thanks / ok / emoji → NO ticket', async () => {
+    for (const text of ['Good morning mam', 'thanks', 'ok', '🙏']) {
+      aiSays('none', '', 'greeting')
+      await dispatchInboundToTriage({ ...ARGS, latestText: text })
+    }
+    expect(tickets()).toHaveLength(0)
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+
+  it('greeting first, then a real request → one ticket from the request', async () => {
+    aiSays('none', '', 'greeting')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'Good morning mam' })
+    expect(tickets()).toHaveLength(0)
+    aiSays('high', 'Wants to pay 2nd due today')
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()).toHaveLength(1)
+    expect(tickets()[0]).toMatchObject({ priority: 'high', message_count: 1 })
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it('"ok thanks" on an open ticket is recorded but changes nothing else', async () => {
+    aiSays('normal', 'Asks for class schedule', 'class')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'When is the next class?' })
+    aiSays('none', 'Said thanks', 'greeting')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'ok thanks' })
+    expect(tickets()).toHaveLength(1)
+    expect(tickets()[0]).toMatchObject({
+      priority: 'normal',
+      category: 'class',
+      summary: 'Asks for class schedule',
+      last_message_text: 'ok thanks',
+      message_count: 2,
+    })
+  })
+
+  it('after a ticket is resolved, a "thank you" does NOT reopen a ticket', async () => {
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    tickets()[0].status = 'resolved'
+    aiSays('none', '', 'greeting')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'Thank you mam' })
+    expect(tickets()).toHaveLength(1)
+    expect(tickets()[0].status).toBe('resolved')
+  })
+
+  it('LOW intent (an info update) still creates a ticket, without alert', async () => {
+    aiSays('low', 'Will join from next week', 'update')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'I will join from next week' })
+    expect(tickets()[0].priority).toBe('low')
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+})
+
+describe('WhatsApp alert on/off switch', () => {
+  it('alert switch OFF → HIGH ticket is created but no template is sent', async () => {
+    h.db.tables.triage_settings = [settings({ alert_enabled: false })]
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()[0].priority).toBe('high')
+    expect(tickets()[0].alert_sent_at ?? null).toBeNull()
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+  })
+
+  it('alert switched back ON → the next message on that HIGH ticket sends the alert', async () => {
+    h.db.tables.triage_settings = [settings({ alert_enabled: false })]
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    h.db.tables.triage_settings = [settings({ alert_enabled: true })]
+    aiSays('none')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'hello?' })
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it('missing alert_enabled column (migration 056 not applied) counts as ON', async () => {
+    const row = settings()
+    delete (row as Record<string, unknown>).alert_enabled
+    h.db.tables.triage_settings = [row]
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it('ticket system OFF overrides alert ON', async () => {
+    h.db.tables.triage_settings = [settings({ enabled: false, alert_enabled: true })]
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()).toHaveLength(0)
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
   })
 })
 

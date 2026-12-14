@@ -1,42 +1,44 @@
 import { generateReply } from '@/lib/ai/generate'
 import type { AiConfig, AiUsage, ChatMessage } from '@/lib/ai/types'
 
-export type TicketPriority = 'high' | 'normal' | 'low'
+import { customRulesPromptText, rulesAsPromptText } from './rules'
 
-export const PRIORITY_RANK: Record<TicketPriority, number> = {
+export type TicketPriority = 'high' | 'normal' | 'low'
+/** What the AI returns: a ticket priority, or 'none' (no intent → no ticket). */
+export type TriagePriority = TicketPriority | 'none'
+
+export const PRIORITY_RANK: Record<TriagePriority, number> = {
+  none: -1,
   low: 0,
   normal: 1,
   high: 2,
 }
 
 export interface TriageResult {
-  priority: TicketPriority
+  priority: TriagePriority
   category: string
   summary: string
   reason: string
 }
 
-const BASE_PROMPT = `You are the support triage assistant for an education academy that coaches students for professional exams (CA). Students message the academy's WhatsApp number. Staff cannot read everything at once, so you decide how urgently each conversation needs a human.
+const BASE_PROMPT = `You are the support triage assistant for an education academy that coaches students for professional exams (CA). Students message the academy's WhatsApp number. Staff cannot read everything at once, so you decide whether a message needs a support ticket and how urgent it is.
 
 You NEVER reply to the student. You only classify.
 
-Read the recent conversation (oldest first). Focus on the student's latest message(s), using earlier messages only as context.
+Read the recent conversation (oldest first). Classify the student's LATEST message(s); use earlier messages only as context (e.g. "yes today" after staff asked about a payment is still about payment).
 
-Priority rules:
-- "high": anything about money or that blocks the student. Examples: fee payment, installments or dues ("can I pay my 2nd installment today"), payment links, failed or deducted payments, refunds, invoices; cannot log in or access classes, LMS, recordings or test series; urgent requests for today (class cancellation or reschedule today, exam or admit-card problems, deadlines); complaints, anger, or threats to leave; anything that needs action from staff today.
-- "normal": a real question or request that needs a human reply but is not urgent. Examples: doubts about a subject, class schedule questions, study material requests, general enquiries about courses, a request to call back later.
-- "low": no action needed. Examples: greetings ("good morning", "hi"), thanks, "ok", emojis, acknowledgements, or messages that only reply to something staff already handled.
+Priority levels:
+${rulesAsPromptText()}
 
+Only messages with a real intent (a question, request, problem or update) get "high", "normal" or "low". Pure greetings, thanks, "ok", emojis and acknowledgements are "none".
 If unsure between two levels, pick the higher one.
 
 Respond with ONLY a JSON object, no markdown, in this exact shape:
-{"priority":"high|normal|low","category":"<one or two words, e.g. payment, access, class, doubt, course enquiry, complaint, greeting>","summary":"<one short sentence in English describing what the student needs>","reason":"<short reason for the priority>"}`
+{"priority":"high|normal|low|none","category":"<one or two words, e.g. payment, access, class, doubt, course enquiry, complaint, greeting>","summary":"<one short sentence in English describing what the student needs>","reason":"<short reason for the priority>"}`
 
 export function buildTriagePrompt(instructions?: string | null): string {
-  const extra = instructions?.trim()
-  return extra
-    ? `${BASE_PROMPT}\n\nAdditional rules from the academy (these override the defaults above):\n${extra}`
-    : BASE_PROMPT
+  const custom = customRulesPromptText(instructions)
+  return custom ? `${BASE_PROMPT}\n\n${custom}` : BASE_PROMPT
 }
 
 /** Flatten the chat into a single transcript so the classifier sees one
@@ -65,8 +67,8 @@ export function parseTriage(raw: string): TriageResult {
     }
   }
   const p = typeof obj?.priority === 'string' ? obj.priority.toLowerCase().trim() : ''
-  const priority: TicketPriority =
-    p === 'high' || p === 'low' || p === 'normal' ? p : 'normal'
+  const priority: TriagePriority =
+    p === 'high' || p === 'low' || p === 'normal' || p === 'none' ? p : 'normal'
   return {
     priority,
     category: clip(obj?.category, 60) || 'general',

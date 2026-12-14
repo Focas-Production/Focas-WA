@@ -26,12 +26,25 @@ describe('parseTriage', () => {
     expect(r.reason).toMatch(/could not be parsed/)
   })
 
+  it('accepts "none" (no intent → no ticket)', () => {
+    expect(parseTriage('{"priority":"none","category":"greeting"}').priority).toBe('none')
+  })
+
   it('falls back to normal on an unknown priority', () => {
     expect(parseTriage('{"priority":"urgent"}').priority).toBe('normal')
   })
 })
 
 describe('prompt building', () => {
+  it('includes every default rule level in the prompt', () => {
+    const p = buildTriagePrompt()
+    expect(p).toContain('"high" (High)')
+    expect(p).toContain('"normal" (Medium)')
+    expect(p).toContain('"low" (Low)')
+    expect(p).toContain('"none" (No ticket)')
+    expect(p).toContain('installment')
+  })
+
   it('appends academy rules when given', () => {
     expect(buildTriagePrompt('Exam forms are high')).toContain('Exam forms are high')
     expect(buildTriagePrompt('  ')).not.toContain('Additional rules')

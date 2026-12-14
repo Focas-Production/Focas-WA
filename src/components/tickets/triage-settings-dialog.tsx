@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Send } from "lucide-react";
+import { Loader2, Plus, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  MAX_CUSTOM_RULES,
+  MAX_RULE_LENGTH,
+  PRIORITY_RULES,
+  SUGGESTED_RULES,
+  levelLabel,
+  parseInstructions,
+  serializeInstructions,
+  type CustomRule,
+  type RuleLevel,
+} from "@/lib/triage/rules";
+import { cn } from "@/lib/utils";
 import {
   Dialog,
   DialogContent,
@@ -24,7 +36,7 @@ interface TemplateOption {
 }
 
 const SELECT_CLASS =
-  "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
+  "h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground [&>option]:bg-popover [&>option]:text-popover-foreground focus:outline-none focus:ring-2 focus:ring-ring";
 
 export function TriageSettingsDialog({
   open,
@@ -41,9 +53,11 @@ export function TriageSettingsDialog({
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [enabled, setEnabled] = useState(false);
+  const [alertEnabled, setAlertEnabled] = useState(true);
   const [alertPhone, setAlertPhone] = useState("");
   const [templateKey, setTemplateKey] = useState(""); // "name|language"
-  const [instructions, setInstructions] = useState("");
+  const [rules, setRules] = useState<CustomRule[]>([]);
+  const [notes, setNotes] = useState("");
   const [templates, setTemplates] = useState<TemplateOption[]>([]);
 
   useEffect(() => {
@@ -66,13 +80,16 @@ export function TriageSettingsDialog({
     ]).then(([s, t]) => {
       if (s.data) {
         setEnabled(!!s.data.enabled);
+        setAlertEnabled(s.data.alert_enabled !== false);
         setAlertPhone(s.data.alert_phone ?? "");
         setTemplateKey(
           s.data.alert_template_name
             ? `${s.data.alert_template_name}|${s.data.alert_template_language}`
             : "",
         );
-        setInstructions(s.data.instructions ?? "");
+        const parsed = parseInstructions(s.data.instructions);
+        setRules(parsed.rules);
+        setNotes(parsed.notes);
       }
       setTemplates((t.data ?? []) as TemplateOption[]);
       setLoading(false);
@@ -96,14 +113,19 @@ export function TriageSettingsDialog({
       .upsert({
         account_id: accountId,
         enabled,
+        alert_enabled: alertEnabled,
         alert_phone: phone ? phone.replace(/[\s-]/g, "") : null,
         alert_template_name: name,
         alert_template_language: language || "en",
-        instructions: instructions.trim() || null,
+        instructions: serializeInstructions(rules, notes),
       });
     setSaving(false);
     if (error) {
-      toast.error(`Failed to save: ${error.message}`);
+      toast.error(
+        error.message.includes("alert_enabled")
+          ? "Run supabase/migrations/056_triage_alert_switch.sql in Supabase first."
+          : `Failed to save: ${error.message}`,
+      );
       return;
     }
     toast.success("Ticket settings saved");
@@ -123,12 +145,13 @@ export function TriageSettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-popover border-border sm:max-w-lg">
+      <DialogContent className="bg-popover border-border max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>AI ticket triage</DialogTitle>
           <DialogDescription>
-            AI reads every incoming message and sets a priority. Students
-            never get an automatic reply from this feature.
+            AI reads every incoming message. Only messages with a real
+            request become tickets. Students never get an automatic reply
+            from this feature.
           </DialogDescription>
         </DialogHeader>
 
@@ -140,7 +163,7 @@ export function TriageSettingsDialog({
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
               <div>
-                <p className="text-sm font-medium">Enable AI triage</p>
+                <p className="text-sm font-medium">Ticket system</p>
                 <p className="text-xs text-muted-foreground">
                   Uses the AI key from Settings → AI.
                 </p>
@@ -151,6 +174,23 @@ export function TriageSettingsDialog({
                 disabled={!canEdit}
               />
             </div>
+
+            <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
+              <div>
+                <p className="text-sm font-medium">WhatsApp template alert</p>
+                <p className="text-xs text-muted-foreground">
+                  Send the template to the alert number for HIGH tickets.
+                  When off, tickets are still created.
+                </p>
+              </div>
+              <Switch
+                checked={alertEnabled}
+                onCheckedChange={setAlertEnabled}
+                disabled={!canEdit}
+              />
+            </div>
+
+            <PriorityRulesList />
 
             <div className="space-y-1.5">
               <Label htmlFor="alert-phone">High-priority alert number</Label>
@@ -197,19 +237,13 @@ export function TriageSettingsDialog({
               ) : null}
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="triage-rules">Extra priority rules (optional)</Label>
-              <Textarea
-                id="triage-rules"
-                rows={4}
-                placeholder={
-                  "e.g. Mark anything about exam registration or ICAI forms as high.\nMark class feedback as normal."
-                }
-                value={instructions}
-                onChange={(e) => setInstructions(e.target.value)}
-                disabled={!canEdit}
-              />
-            </div>
+            <CustomRulesEditor
+              rules={rules}
+              onChange={setRules}
+              notes={notes}
+              onNotesChange={setNotes}
+              disabled={!canEdit}
+            />
 
             {canEdit ? (
               <div className="flex justify-between gap-2 pt-1">
@@ -239,5 +273,184 @@ export function TriageSettingsDialog({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+const RULE_STYLE: Record<string, string> = {
+  high: "border-red-500/40 bg-red-500/10 text-red-500",
+  normal: "border-amber-500/40 bg-amber-500/10 text-amber-500",
+  low: "border-border bg-muted text-muted-foreground",
+  none: "border-dashed border-border text-muted-foreground",
+};
+
+/** Read-only view of the default rules the AI follows. */
+function PriorityRulesList() {
+  return (
+    <details className="rounded-lg border border-border p-3 text-sm">
+      <summary className="cursor-pointer font-medium">
+        What counts as High / Medium / Low?
+      </summary>
+      <div className="mt-3 space-y-3">
+        {PRIORITY_RULES.map((r) => (
+          <div key={r.key}>
+            <div className="flex items-center gap-2">
+              <span
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase",
+                  RULE_STYLE[r.key],
+                )}
+              >
+                {r.label}
+              </span>
+              <span className="text-xs text-muted-foreground">{r.meaning}</span>
+            </div>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-foreground/90">
+              {r.examples.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        <p className="text-xs text-muted-foreground">
+          Need different rules? Add them under &quot;Your priority rules&quot;
+          below; they override these defaults.
+        </p>
+      </div>
+    </details>
+  );
+}
+
+const LEVELS: RuleLevel[] = ["high", "normal", "low", "none"];
+
+/** Level + topic rule rows, one-tap suggestions, and free-text notes. */
+function CustomRulesEditor({
+  rules,
+  onChange,
+  notes,
+  onNotesChange,
+  disabled,
+}: {
+  rules: CustomRule[];
+  onChange: (rules: CustomRule[]) => void;
+  notes: string;
+  onNotesChange: (notes: string) => void;
+  disabled: boolean;
+}) {
+  const atLimit = rules.length >= MAX_CUSTOM_RULES;
+  const has = (r: CustomRule) =>
+    rules.some(
+      (x) => x.text.trim().toLowerCase() === r.text.trim().toLowerCase(),
+    );
+  const suggestions = SUGGESTED_RULES.filter((r) => !has(r));
+
+  const update = (i: number, patch: Partial<CustomRule>) =>
+    onChange(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  return (
+    <div className="space-y-2 rounded-lg border border-border p-3">
+      <div>
+        <p className="text-sm font-medium">Your priority rules (optional)</p>
+        <p className="text-xs text-muted-foreground">
+          Pick a level and describe the topic in plain words. The AI matches
+          the meaning, not exact words, and these override the defaults.
+        </p>
+      </div>
+
+      {rules.length > 0 ? (
+        <div className="space-y-1.5">
+          {rules.map((r, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <select
+                aria-label="Level"
+                className={cn(SELECT_CLASS, "w-32 shrink-0", RULE_STYLE[r.level])}
+                value={r.level}
+                onChange={(e) => update(i, { level: e.target.value as RuleLevel })}
+                disabled={disabled}
+              >
+                {LEVELS.map((l) => (
+                  <option key={l} value={l}>
+                    {levelLabel(l)}
+                  </option>
+                ))}
+              </select>
+              <Input
+                aria-label="Topic"
+                placeholder="e.g. ICAI exam form or registration"
+                value={r.text}
+                maxLength={MAX_RULE_LENGTH}
+                onChange={(e) => update(i, { text: e.target.value })}
+                disabled={disabled}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Remove rule"
+                onClick={() => onChange(rules.filter((_, j) => j !== i))}
+                disabled={disabled}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => onChange([...rules, { level: "high", text: "" }])}
+        disabled={disabled || atLimit}
+      >
+        <Plus className="h-4 w-4" />
+        Add rule
+      </Button>
+      {atLimit ? (
+        <p className="text-xs text-muted-foreground">
+          Maximum {MAX_CUSTOM_RULES} rules.
+        </p>
+      ) : null}
+
+      {!disabled && suggestions.length > 0 && !atLimit ? (
+        <div className="space-y-1">
+          <p className="text-xs text-muted-foreground">Suggestions (tap to add):</p>
+          <div className="flex flex-wrap gap-1.5">
+            {suggestions.map((sug) => (
+              <button
+                key={sug.text}
+                type="button"
+                onClick={() => onChange([...rules, sug])}
+                className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <span
+                  className={cn(
+                    "rounded-full border px-1.5 text-[10px] font-semibold uppercase",
+                    RULE_STYLE[sug.level],
+                  )}
+                >
+                  {levelLabel(sug.level)}
+                </span>
+                {sug.text}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      <details className="pt-1">
+        <summary className="cursor-pointer text-xs text-muted-foreground">
+          Other notes for the AI {notes ? "(1)" : ""}
+        </summary>
+        <Textarea
+          className="mt-2"
+          rows={3}
+          placeholder="Anything else the AI should know, e.g. Fee due dates are the 5th of every month, so payment questions near the 5th are always High."
+          value={notes}
+          onChange={(e) => onNotesChange(e.target.value)}
+          disabled={disabled}
+        />
+      </details>
+    </div>
   );
 }
