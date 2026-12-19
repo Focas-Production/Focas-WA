@@ -15,7 +15,7 @@ const SMALL_TALK_WORDS: RegExp[] = [
   /^good$/, /^morning$/, /^afternoon$/, /^evening$/, /^night$/, /^gm$/, /^gn$/,
   /^vanakkam$/, /^namaste$/, /^namaskaram$/,
   // ok / acknowledgement
-  /^o+k+$/, /^o+k+a+y+$/, /^okey$/, /^k+$/, /^noted$/, /^fine$/, /^alright$/,
+  /^o+k+$/, /^o+k+a+y*$/, /^okey$/, /^okie+s?$/, /^k+$/, /^noted$/, /^fine$/, /^alright$/,
   /^sure$/, /^great$/, /^nice$/, /^cool$/, /^welcome$/,
   // thanks
   /^thanks*$/, /^thank$/, /^thanku$/, /^thankyou$/, /^thanx$/, /^thnx$/, /^thnks$/,

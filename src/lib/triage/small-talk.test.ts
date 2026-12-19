@@ -5,7 +5,7 @@ describe('isSmallTalk — skipped (no AI)', () => {
   const yes = [
     'hi', 'Hi', 'HI', 'hii', 'hiiiii', 'hello', 'Hello sir', 'helloooo', 'hey', 'hai', 'hlo',
     'good morning', 'Good morning mam', 'Good Morning Sir!', 'gm', 'good night', 'vanakkam sir', 'namaste',
-    'ok', 'OK', 'okay', 'okkk', 'Ok sir', 'ok mam.', 'k', 'kk', 'okey', 'noted', 'noted sir', 'fine', 'sure', 'alright',
+    'ok', 'OK', 'okay', 'okkk', 'Oka', 'okaa mam', 'okie', 'okies', 'Ok sir', 'ok mam.', 'k', 'kk', 'okey', 'noted', 'noted sir', 'fine', 'sure', 'alright',
     'thanks', 'Thanks!', 'thank you', 'Thank you mam', 'thank you so much sir', 'thanku', 'thankyou', 'thanx', 'tq', 'tqq', 'ty', 'thx', 'nandri',
     'ok thanks', 'ok thank you sir', 'hi good morning', 'thanks a lot', 'great thanks', 'nice', 'cool',
     '👍', '🙏', '🙏🙏', '👍🏽', '😊😊', '❤️', '👍 ok', 'ok 👍', 'thanks 🙏', '  ok  ',

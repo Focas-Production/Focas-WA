@@ -92,6 +92,40 @@ beforeEach(() => {
     { role: 'user', content: 'Can I pay 2nd due amount today?' },
   ] satisfies ChatMessage[])
   h.sendHighPriorityAlert.mockResolvedValue('wamid.alert')
+  vi.unstubAllEnvs()
+})
+
+describe('TRIAGE_IGNORE_PHONES (owner / admin numbers)', () => {
+  it('an ignored number never gets a ticket, an AI call or an alert', async () => {
+    vi.stubEnv('TRIAGE_IGNORE_PHONES', '+91 73055 68390, 9000000000')
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS) // ARGS phone is +917305568390
+    expect(tickets()).toHaveLength(0)
+    expect(h.generateReply).not.toHaveBeenCalled()
+    expect(h.sendHighPriorityAlert).not.toHaveBeenCalled()
+    expect(emitTicketEvent).not.toHaveBeenCalled()
+  })
+
+  it('matches without country code too', async () => {
+    vi.stubEnv('TRIAGE_IGNORE_PHONES', '7305568390')
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()).toHaveLength(0)
+  })
+
+  it('does not touch an open ticket the number already has', async () => {
+    aiSays('normal')
+    await dispatchInboundToTriage(ARGS)
+    vi.stubEnv('TRIAGE_IGNORE_PHONES', '917305568390')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'Payment failed' })
+    expect(tickets()[0]).toMatchObject({ message_count: 1, last_message_text: ARGS.latestText })
+  })
+
+  it('other students are still ticketed', async () => {
+    vi.stubEnv('TRIAGE_IGNORE_PHONES', '919000000000')
+    aiSays('high')
+    await dispatchInboundToTriage(ARGS)
+    expect(tickets()).toHaveLength(1)
+  })
 })
 
 describe('on / off switch', () => {
@@ -199,7 +233,7 @@ describe('ticket creation and priority', () => {
       priority: 'high',
       summary: 'Wants to pay 2nd due today',
       category: 'payment',
-      last_message_text: 'ok thanks',
+      last_message_text: 'Can I pay 2nd due amount today?',
       message_count: 2,
     })
   })
@@ -268,7 +302,7 @@ describe('only messages with intent become tickets', () => {
     expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
   })
 
-  it('"ok thanks" on an open ticket is recorded but changes nothing else', async () => {
+  it('"ok thanks" on an open ticket is counted but changes nothing else', async () => {
     aiSays('normal', 'Asks for class schedule', 'class')
     await dispatchInboundToTriage({ ...ARGS, latestText: 'When is the next class?' })
     await dispatchInboundToTriage({ ...ARGS, latestText: 'ok thanks' })
@@ -277,9 +311,44 @@ describe('only messages with intent become tickets', () => {
       priority: 'normal',
       category: 'class',
       summary: 'Asks for class schedule',
-      last_message_text: 'ok thanks',
+      last_message_text: 'When is the next class?',
       message_count: 2,
     })
+  })
+
+  it('production case: "Ok mam" days later never makes the old ticket look new', async () => {
+    // Dec 15: real question opens the ticket.
+    aiSays('normal', 'Student is asking why their time slot is not conducting any classes.', 'class schedule')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'Why this time slot not conduct any classes mam' })
+    const opened = { last_message_at: '2026-12-15T08:46:28Z', created_at: '2026-12-15T08:46:28Z' }
+    Object.assign(tickets()[0], opened)
+
+    // Dec 19: student only says "Ok mam".
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'Ok mam' })
+    expect(h.generateReply).toHaveBeenCalledTimes(1) // no AI for "Ok mam"
+    expect(tickets()).toHaveLength(1) // no new ticket
+    expect(tickets()[0]).toMatchObject({
+      ...opened, // not bumped to the top of the queue
+      last_message_text: 'Why this time slot not conduct any classes mam',
+      message_count: 2,
+    })
+  })
+
+  it('AI verdict "none" on an open ticket is counted, not treated as activity', async () => {
+    aiSays('normal', 'Asks for class schedule', 'class')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'When is the next class?' })
+    aiSays('none')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'yes' })
+    expect(tickets()[0]).toMatchObject({ last_message_text: 'When is the next class?', message_count: 2 })
+  })
+
+  it('a real follow-up question still updates the latest message', async () => {
+    aiSays('normal', 'Asks for class schedule', 'class')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'When is the next class?' })
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'ok mam' })
+    aiSays('normal', 'Asks again', 'class')
+    await dispatchInboundToTriage({ ...ARGS, latestText: 'Still no class link?' })
+    expect(tickets()[0]).toMatchObject({ last_message_text: 'Still no class link?', message_count: 3 })
   })
 
   it('after a ticket is resolved, a "thank you" does NOT reopen a ticket', async () => {
@@ -600,7 +669,7 @@ describe('stickers / locations / contact cards alone', () => {
     await dispatchInboundToTriage(ARGS)
     await dispatchInboundToTriage({ ...ARGS, latestText: '[sticker]', mediaOnly: true })
     expect(tickets()).toHaveLength(1)
-    expect(tickets()[0]).toMatchObject({ priority: 'high', last_message_text: '[sticker]', message_count: 2 })
+    expect(tickets()[0]).toMatchObject({ priority: 'high', last_message_text: ARGS.latestText, message_count: 2 })
     expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)
   })
 
@@ -635,7 +704,7 @@ describe('word list skips the AI for greetings / thanks / ok / emoji', () => {
     expect(tickets()[0]).toMatchObject({
       priority: 'high',
       summary: 'Wants to pay 2nd due today',
-      last_message_text: 'ok thanks 👍',
+      last_message_text: ARGS.latestText,
       message_count: 2,
     })
     expect(h.sendHighPriorityAlert).toHaveBeenCalledTimes(1)

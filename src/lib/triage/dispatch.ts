@@ -15,6 +15,7 @@ import {
 import { sendHighPriorityAlert } from './alert'
 import { mediaOnlySummary, mediaOpensTicket } from './inbound'
 import { isSmallTalk } from './small-talk'
+import { isIgnoredByEnv } from './ignore-phones'
 import { emitTicketEvent } from '@/lib/tickets/server'
 
 /** How many recent text messages the classifier sees. */
@@ -67,6 +68,10 @@ function digits(phone: string | null | undefined): string {
  */
 export async function dispatchInboundToTriage(args: TriageArgs): Promise<void> {
   try {
+    // Owner / admin / staff numbers (TRIAGE_IGNORE_PHONES): never ticket,
+    // never touch an open ticket. Checked before any DB or AI call.
+    if (isIgnoredByEnv(args.contactPhone)) return
+
     const db = supabaseAdmin()
 
     const { data: settings } = await db
@@ -89,7 +94,14 @@ export async function dispatchInboundToTriage(args: TriageArgs): Promise<void> {
       : isSmallTalk(args.latestText)
         ? SMALL_TALK_RESULT
         : await classify(db, args, settings.instructions)
-    const upserted = await upsertTicket(db, args, result)
+    // Does this message carry anything staff need to look at? Filler
+    // ("ok mam", "thanks", 👍, a sticker, or anything the AI judged
+    // 'none') must never make an old ticket look new — it is only
+    // counted. A real file (receipt, screenshot, PDF) does count.
+    const meaningful =
+      result.priority !== 'none' ||
+      (args.mediaOnly === true && mediaOpensTicket(args.latestText))
+    const upserted = await upsertTicket(db, args, result, meaningful)
     if (!upserted) return
     const { ticket, created } = upserted
 
@@ -215,11 +227,18 @@ async function findOpenTicket(
 
 /** Create the conversation's open ticket, or fold this message into the
  *  existing one. Priority only escalates while a ticket is open; the
- *  summary follows whichever message set the current priority. */
+ *  summary follows whichever message set the current priority.
+ *
+ *  `last_message_text` / `last_message_at` track the latest MEANINGFUL
+ *  student message — they drive the queue order, the "x ago" label and
+ *  the quote staff see. Filler (`meaningful` false) only bumps
+ *  `message_count`, so a 4-day-old ticket followed by "Ok mam" stays a
+ *  4-day-old ticket instead of jumping to the top looking brand new. */
 async function upsertTicket(
   db: SupabaseClient,
   args: TriageArgs,
   result: TriageResult,
+  meaningful: boolean,
 ): Promise<{ ticket: OpenTicket; created: boolean } | null> {
   const now = new Date().toISOString()
   const lastMessage = args.latestText.slice(0, 1000)
@@ -261,9 +280,11 @@ async function upsertTicket(
     result.priority !== 'none' &&
     PRIORITY_RANK[result.priority] >= PRIORITY_RANK[existing.priority]
   const update: Record<string, unknown> = {
-    last_message_text: lastMessage,
-    last_message_at: now,
     message_count: existing.message_count + 1,
+  }
+  if (meaningful) {
+    update.last_message_text = lastMessage
+    update.last_message_at = now
   }
   if (escalates) {
     update.priority = result.priority

@@ -23,6 +23,9 @@
 //       "params": ["A123"]                   // positional body values, or
 //               | { "order_id": "A123" }     // named: keyed by template variable, or
 //               | { "body": [...] | {...}, "headerMediaUrl": "…", "headerFilename": "report.pdf", "buttonParams": { "0": "…" } }
+//       "require_category": "utility"        // optional: refuse (400, nothing sent or
+//                                            // charged) unless the template is in this
+//                                            // category — utility|marketing|authentication
 //     },
 //     "reply_to_message_id": "<uuid>",       // optional, must be in the same conversation
 //     "name": "Jane Doe"                     // optional, names a newly-created contact
@@ -42,6 +45,10 @@ import {
   SendMessageError,
 } from '@/lib/whatsapp/send-message';
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive';
+import {
+  assertTemplateCategory,
+  parseRequiredCategory,
+} from '@/lib/whatsapp/template-category';
 
 export async function POST(request: Request) {
   try {
@@ -88,6 +95,20 @@ export async function POST(request: Request) {
       templateName: typeof template?.name === 'string' ? template.name : null,
       interactivePayload,
     });
+
+    // Optional category guard — before the contact/conversation is
+    // created and before any wallet charge.
+    const requiredCategory =
+      type === 'template' ? parseRequiredCategory(template?.require_category) : null;
+    if (requiredCategory && typeof template?.name === 'string') {
+      await assertTemplateCategory(
+        ctx.supabase,
+        ctx.accountId,
+        template.name,
+        typeof template.language === 'string' ? template.language : null,
+        requiredCategory
+      );
+    }
 
     // Find-or-create the conversation for this phone, then send. Both
     // steps share `SendMessageError`, so one catch maps the whole

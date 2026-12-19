@@ -416,7 +416,11 @@ export default function TicketsPage() {
                   </p>
                 ) : null}
                 <p className="text-xs text-muted-foreground">
-                  {formatDistanceToNow(new Date(t.last_message_at), { addSuffix: true })}
+                  {/* Opened date first so an old ticket never reads as new. */}
+                  Opened {formatDistanceToNow(new Date(t.created_at), { addSuffix: true })}
+                  {Math.abs(new Date(t.last_message_at).getTime() - new Date(t.created_at).getTime()) > 60_000
+                    ? ` · last update ${formatDistanceToNow(new Date(t.last_message_at), { addSuffix: true })}`
+                    : ""}
                   {" · "}
                   {t.message_count} {t.message_count === 1 ? "message" : "messages"}
                   {t.reason ? ` · ${t.reason}` : ""}
