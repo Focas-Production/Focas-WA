@@ -918,6 +918,23 @@ export async function deleteMessageTemplate(
   // side, and we still want the local row removed.
   if (response.status === 404) return
   if (!response.ok) {
+    // Graph reports a missing object as HTTP 400, code 100 / subcode 33
+    // ("Object with ID ... does not exist"), or "template ... not found"
+    // when deleting by name. Same outcome as a 404: already gone.
+    let body: { error?: { message?: string; code?: number; error_subcode?: number } } = {}
+    try {
+      body = await response.clone().json()
+    } catch {
+      // not JSON — fall through to the generic error
+    }
+    const err = body.error
+    const msg = err?.message ?? ''
+    if (
+      err?.code === 100 &&
+      (err.error_subcode === 33 || /does not exist|not found/i.test(msg))
+    ) {
+      return
+    }
     await throwMetaError(response, `Meta API error: ${response.status}`)
   }
 }

@@ -208,6 +208,70 @@ describe('deleteMessageTemplate', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('treats Graph "object does not exist" (400, code 100/33) as a no-op', async () => {
+    fetchMock.mockResolvedValueOnce(
+      errorResponse(400, {
+        error: {
+          message:
+            "Unsupported post request. Object with ID '1068514452188717' does not exist, cannot be loaded due to missing permissions, or does not support this operation.",
+          code: 100,
+          error_subcode: 33,
+        },
+      }),
+    );
+    await expect(
+      deleteMessageTemplate({
+        wabaId: 'W',
+        accessToken: 't',
+        name: 'x',
+        metaTemplateId: 'y',
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  const del = () =>
+    deleteMessageTemplate({ wabaId: 'W', accessToken: 't', name: 'x', metaTemplateId: 'y' });
+
+  it('treats code 100 "template not found" (delete by name) as a no-op', async () => {
+    fetchMock.mockResolvedValueOnce(
+      errorResponse(400, { error: { message: 'Template name not found', code: 100 } }),
+    );
+    await expect(del()).resolves.toBeUndefined();
+  });
+
+  it('still throws on other code-100 errors (bad params are real failures)', async () => {
+    fetchMock.mockResolvedValueOnce(
+      errorResponse(400, { error: { message: '(#100) Invalid parameter', code: 100 } }),
+    );
+    await expect(del()).rejects.toThrow(/Invalid parameter/);
+  });
+
+  it('still throws on "does not exist" text without code 100', async () => {
+    fetchMock.mockResolvedValueOnce(
+      errorResponse(400, { error: { message: 'does not exist', code: 190 } }),
+    );
+    await expect(del()).rejects.toThrow(/does not exist/);
+  });
+
+  it('throws permission errors (code 200) so the local row is kept', async () => {
+    fetchMock.mockResolvedValueOnce(
+      errorResponse(403, { error: { message: 'Permissions error', code: 200 } }),
+    );
+    await expect(del()).rejects.toMatchObject({ status: 403, code: 200 });
+  });
+
+  it('throws the generic message when the error body is not JSON', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('<html>Bad Gateway</html>', { status: 400 }));
+    await expect(del()).rejects.toThrow('Meta API error: 400');
+  });
+
+  it('preserves Meta message after the body was peeked (clone)', async () => {
+    fetchMock.mockResolvedValueOnce(
+      errorResponse(400, { error: { message: 'Rate limit hit', code: 4 } }),
+    );
+    await expect(del()).rejects.toThrow('Rate limit hit');
+  });
+
   it('throws on non-404 errors', async () => {
     fetchMock.mockResolvedValueOnce(
       errorResponse(500, { error: { message: 'boom' } }),

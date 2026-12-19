@@ -292,7 +292,9 @@ export async function DELETE(
         })
       } catch (e) {
         const message = e instanceof Error ? e.message : 'Meta delete failed.'
-        return NextResponse.json({ error: message }, { status: 502 })
+        // 422, not 502: reverse proxies often swap 5xx bodies for their
+        // own error page, which hides Meta's message from the toast.
+        return NextResponse.json({ error: message }, { status: 422 })
       }
     }
 

@@ -14,6 +14,7 @@ import {
   Upload,
   Eye,
   Braces,
+  Search,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -50,6 +51,11 @@ import type {
   TemplateSampleValues,
 } from '@/types';
 import { templateStatusConfig } from '@/lib/template-status';
+import {
+  countTemplatesByCategory,
+  filterTemplates,
+  type TemplateCategoryFilter,
+} from '@/lib/template-filter';
 import {
   DYNAMIC_URL_SUFFIX,
   extractVariableKeys,
@@ -187,6 +193,17 @@ export function TemplateManager() {
 
   const [loading, setLoading] = useState(true);
   const [templates, setTemplates] = useState<MessageTemplate[]>([]);
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] =
+    useState<TemplateCategoryFilter>('ALL');
+  const categoryCounts = useMemo(
+    () => countTemplatesByCategory(templates),
+    [templates],
+  );
+  const filteredTemplates = useMemo(
+    () => filterTemplates(templates, search, categoryFilter),
+    [templates, search, categoryFilter],
+  );
   const [dialogOpen, setDialogOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -662,8 +679,46 @@ export function TemplateManager() {
           </CardContent>
         </Card>
       ) : (
+        <>
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              ['ALL', t('filterAll'), templates.length],
+              ['MARKETING', 'Marketing', categoryCounts.MARKETING || 0],
+              ['UTILITY', 'Utility', categoryCounts.UTILITY || 0],
+              ['AUTHENTICATION', 'Authentication', categoryCounts.AUTHENTICATION || 0],
+            ] as const
+          ).map(([key, label, count]) => (
+            <Button
+              key={key}
+              size="sm"
+              variant={categoryFilter === key ? 'default' : 'outline'}
+              aria-pressed={categoryFilter === key}
+              onClick={() => setCategoryFilter(key)}
+            >
+              {label}
+              <span className="opacity-70">{count}</span>
+            </Button>
+          ))}
+        </div>
+        <div className="relative max-w-sm">
+          <Search className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" />
+          <Input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t('searchPlaceholder')}
+            aria-label={t('searchPlaceholder')}
+            className="pl-9"
+          />
+        </div>
+        {filteredTemplates.length === 0 ? (
+          <p className="text-muted-foreground py-8 text-center text-sm">
+            {t('noSearchResults')}
+          </p>
+        ) : (
         <div className="grid gap-3 xl:grid-cols-2">
-          {templates.map((template) => {
+          {filteredTemplates.map((template) => {
             const statusKey = template.status || 'DRAFT';
             const status = templateStatusConfig[statusKey];
             return (
@@ -783,6 +838,8 @@ export function TemplateManager() {
             );
           })}
         </div>
+        )}
+        </>
       )}
 
       <Dialog
