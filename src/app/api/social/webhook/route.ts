@@ -287,6 +287,11 @@ async function parseAttachments(
         // Generic / button cards. Flatten each card into readable text
         // (title, subtitle, button labels) and keep its image if any.
         const text = describeTemplate(att.payload)
+        if (!text) {
+          // Shape we don't parse yet (e.g. lead-form cards) — log it so
+          // describeTemplate can be taught the new shape.
+          console.warn('[social webhook] unparsed template payload:', JSON.stringify(att.payload))
+        }
         const imageUrl = firstTemplateImage(att.payload)
         const mediaUrl = imageUrl
           ? await rehostSocialMedia(supabaseAdmin(), row.account_id, imageUrl, `${row.channel}-${mid.slice(-12)}-${i}`)
