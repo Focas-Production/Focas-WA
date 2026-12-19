@@ -939,6 +939,86 @@ export async function deleteMessageTemplate(
   }
 }
 
+export interface MetaTemplateRef {
+  id: string
+  name: string
+  language?: string
+  status?: string
+}
+
+/**
+ * List the templates on a WABA whose name is exactly `name` (one per
+ * language variant). Meta's `name` filter is a fuzzy match, so the
+ * result is narrowed to exact matches here.
+ */
+export async function findMessageTemplatesByName(args: {
+  wabaId: string
+  accessToken: string
+  name: string
+}): Promise<MetaTemplateRef[]> {
+  const { wabaId, accessToken, name } = args
+  const params = new URLSearchParams({
+    name,
+    fields: 'id,name,language,status',
+    limit: '100',
+  })
+  const url = `${META_API_BASE}/${wabaId}/message_templates?${params.toString()}`
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!response.ok) {
+    await throwMetaError(response, `Meta API error: ${response.status}`)
+  }
+  const data = (await response.json()) as { data?: MetaTemplateRef[] }
+  return (data.data ?? []).filter((t) => t.name === name)
+}
+
+/**
+ * Delete one local template row on Meta, recovering from a stale
+ * `meta_template_id`. If Meta rejects the stored id with code 100
+ * ("Invalid parameter": the hsm_id doesn't belong to a template of
+ * that name on this WABA), look the template up by name and:
+ *   - no template of that name / no variant in this language → it's
+ *     already gone on Meta, nothing to do;
+ *   - a variant in this language with a different id → delete that.
+ * Anything else re-throws the original error.
+ */
+export async function deleteMessageTemplateForRow(
+  args: DeleteMessageTemplateArgs & { language?: string | null }
+): Promise<void> {
+  const { language, ...deleteArgs } = args
+  try {
+    await deleteMessageTemplate(deleteArgs)
+    return
+  } catch (e) {
+    if (!(e instanceof MetaApiError) || e.code !== 100 || !args.metaTemplateId) {
+      throw e
+    }
+    let matches: MetaTemplateRef[]
+    try {
+      matches = await findMessageTemplatesByName(args)
+    } catch {
+      throw e
+    }
+    if (matches.length === 0) return
+
+    const lang = language?.trim().toLowerCase()
+    const target = lang
+      ? matches.find((m) => m.language?.toLowerCase() === lang)
+      : matches.length === 1
+        ? matches[0]
+        : undefined
+    if (!target) {
+      // Other language variants exist but not ours → ours is gone.
+      // Without a language we can't tell which variant to delete.
+      if (lang) return
+      throw e
+    }
+    if (target.id === args.metaTemplateId) throw e
+    await deleteMessageTemplate({ ...deleteArgs, metaTemplateId: target.id })
+  }
+}
+
 // ============================================================
 // Reactions
 // ============================================================

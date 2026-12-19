@@ -43,7 +43,11 @@ export function ProfileForm() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [removeAvatar, setRemoveAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [emailChangePending, setEmailChangePending] = useState(false);
+  // The address waiting for confirmation. Seeded from the auth user's
+  // `new_email` so the notice survives a reload; set directly after a
+  // successful request so it shows immediately.
+  const [requestedEmail, setRequestedEmail] = useState<string | null>(null);
+  const pendingEmail = requestedEmail ?? user?.new_email ?? null;
 
   // Seed form state once the profile loads.
   useEffect(() => {
@@ -158,9 +162,15 @@ export function ProfileForm() {
       // trigger pattern in production deployments).
       let emailSent = false;
       if (trimmedEmail.toLowerCase() !== profile.email.toLowerCase()) {
-        const { error: emailError } = await supabase.auth.updateUser({
-          email: trimmedEmail,
-        });
+        const { error: emailError } = await supabase.auth.updateUser(
+          { email: trimmedEmail },
+          {
+            // Land the confirmation link back on this page instead of
+            // the bare Site URL. Must be on the Supabase Redirect URLs
+            // allow-list (https://<site>/** covers it).
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent('/settings?tab=profile')}`,
+          },
+        );
         if (emailError) {
           // Partial success: name/avatar saved but email didn't.
           toast.success(t('profileSaved'));
@@ -170,9 +180,9 @@ export function ProfileForm() {
           return;
         }
         emailSent = true;
+        setRequestedEmail(trimmedEmail);
       }
 
-      setEmailChangePending(emailSent);
       setPendingAvatar(null);
       setPreviewUrl(null);
       setRemoveAvatar(false);
@@ -290,13 +300,14 @@ export function ProfileForm() {
               disabled={saving}
               required
             />
-            {emailChangePending && (
+            {pendingEmail &&
+              pendingEmail.toLowerCase() !== (profile?.email ?? '').toLowerCase() && (
               <p className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
                 <Mail className="mt-0.5 size-3.5 shrink-0" />
                 <span>
                   {t.rich('emailChangeHint', { 
                     oldEmail: profile?.email || '', 
-                    newEmail: email,
+                    newEmail: pendingEmail,
                     bold: (chunks: React.ReactNode) => <strong>{chunks}</strong>
                   })}
                 </span>

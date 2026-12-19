@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
-  deleteMessageTemplate,
+  deleteMessageTemplateForRow,
   editMessageTemplate,
 } from '@/lib/whatsapp/meta-api'
 import {
@@ -262,7 +262,7 @@ export async function DELETE(
 
     const { data: existing, error: lookupErr } = await supabase
       .from('message_templates')
-      .select('id, name, meta_template_id')
+      .select('id, name, meta_template_id, language')
       .eq('id', id)
       .eq('account_id', accountId)
       .maybeSingle()
@@ -284,11 +284,12 @@ export async function DELETE(
       }
       const accessToken = decrypt(config.access_token)
       try {
-        await deleteMessageTemplate({
+        await deleteMessageTemplateForRow({
           wabaId: config.waba_id,
           accessToken,
           name: existing.name,
           metaTemplateId: existing.meta_template_id,
+          language: existing.language,
         })
       } catch (e) {
         const message = e instanceof Error ? e.message : 'Meta delete failed.'

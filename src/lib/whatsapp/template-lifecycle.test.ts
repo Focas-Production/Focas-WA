@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   deleteMessageTemplate,
+  deleteMessageTemplateForRow,
   editMessageTemplate,
   submitMessageTemplate,
 } from './meta-api';
@@ -284,5 +285,138 @@ describe('deleteMessageTemplate', () => {
         metaTemplateId: 'y',
       }),
     ).rejects.toThrow(/boom/);
+  });
+});
+
+describe('deleteMessageTemplateForRow (stale meta_template_id recovery)', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const invalidParam = () =>
+    errorResponse(400, { error: { message: 'Invalid parameter', code: 100 } });
+  const list = (data: unknown[]) => okResponse({ data });
+  const row = (language: string | null = 'en_US') =>
+    deleteMessageTemplateForRow({
+      wabaId: 'W',
+      accessToken: 't',
+      name: 'mcq',
+      metaTemplateId: 'STALE',
+      language,
+    });
+
+  it('succeeds directly when the stored id is valid (single call)', async () => {
+    fetchMock.mockResolvedValueOnce(okResponse({ success: true }));
+    await expect(row()).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats the template as gone when no template of that name exists', async () => {
+    fetchMock.mockResolvedValueOnce(invalidParam()).mockResolvedValueOnce(list([]));
+    await expect(row()).resolves.toBeUndefined();
+    const [lookupUrl, init] = fetchMock.mock.calls[1];
+    expect(lookupUrl).toContain('/W/message_templates');
+    expect(lookupUrl).toContain('name=mcq');
+    expect(init?.method).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores fuzzy name matches from Meta (mcq_v2 is not mcq)', async () => {
+    fetchMock
+      .mockResolvedValueOnce(invalidParam())
+      .mockResolvedValueOnce(list([{ id: 'OTHER', name: 'mcq_v2', language: 'en_US' }]));
+    await expect(row()).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries with the current id of the same-language variant', async () => {
+    fetchMock
+      .mockResolvedValueOnce(invalidParam())
+      .mockResolvedValueOnce(
+        list([
+          { id: 'HI', name: 'mcq', language: 'hi' },
+          { id: 'FRESH', name: 'mcq', language: 'en_US' },
+        ]),
+      )
+      .mockResolvedValueOnce(okResponse({ success: true }));
+    await expect(row('EN_US')).resolves.toBeUndefined();
+    const [retryUrl, init] = fetchMock.mock.calls[2];
+    expect(init.method).toBe('DELETE');
+    expect(retryUrl).toContain('hsm_id=FRESH');
+    expect(retryUrl).not.toContain('hsm_id=HI');
+  });
+
+  it('never deletes a different language variant', async () => {
+    fetchMock
+      .mockResolvedValueOnce(invalidParam())
+      .mockResolvedValueOnce(list([{ id: 'HI', name: 'mcq', language: 'hi' }]));
+    await expect(row('en_US')).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('without a language, retries only when exactly one variant exists', async () => {
+    fetchMock
+      .mockResolvedValueOnce(invalidParam())
+      .mockResolvedValueOnce(list([{ id: 'ONLY', name: 'mcq', language: 'en_US' }]))
+      .mockResolvedValueOnce(okResponse({ success: true }));
+    await expect(row(null)).resolves.toBeUndefined();
+    expect(fetchMock.mock.calls[2][0]).toContain('hsm_id=ONLY');
+  });
+
+  it('without a language and several variants, surfaces the original error', async () => {
+    fetchMock
+      .mockResolvedValueOnce(invalidParam())
+      .mockResolvedValueOnce(
+        list([
+          { id: 'A', name: 'mcq', language: 'en_US' },
+          { id: 'B', name: 'mcq', language: 'hi' },
+        ]),
+      );
+    await expect(row(null)).rejects.toThrow('Invalid parameter');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('surfaces the original error when Meta lists the same id it just rejected', async () => {
+    fetchMock
+      .mockResolvedValueOnce(invalidParam())
+      .mockResolvedValueOnce(list([{ id: 'STALE', name: 'mcq', language: 'en_US' }]));
+    await expect(row()).rejects.toThrow('Invalid parameter');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('surfaces the original error when the lookup itself fails', async () => {
+    fetchMock
+      .mockResolvedValueOnce(invalidParam())
+      .mockResolvedValueOnce(errorResponse(403, { error: { message: 'No permission', code: 200 } }));
+    await expect(row()).rejects.toThrow('Invalid parameter');
+  });
+
+  it('surfaces a failure of the retried delete', async () => {
+    fetchMock
+      .mockResolvedValueOnce(invalidParam())
+      .mockResolvedValueOnce(list([{ id: 'FRESH', name: 'mcq', language: 'en_US' }]))
+      .mockResolvedValueOnce(errorResponse(500, { error: { message: 'boom', code: 2 } }));
+    await expect(row()).rejects.toThrow('boom');
+  });
+
+  it('does not look anything up for non-100 errors', async () => {
+    fetchMock.mockResolvedValueOnce(
+      errorResponse(403, { error: { message: 'Permissions error', code: 200 } }),
+    );
+    await expect(row()).rejects.toThrow('Permissions error');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not look anything up when the row has no meta id', async () => {
+    fetchMock.mockResolvedValueOnce(invalidParam());
+    await expect(
+      deleteMessageTemplateForRow({ wabaId: 'W', accessToken: 't', name: 'mcq' }),
+    ).rejects.toThrow('Invalid parameter');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
