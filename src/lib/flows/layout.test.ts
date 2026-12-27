@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { autoLayout, shouldAutoLayout } from "./layout";
+import { autoLayout, matchBranchOrder, shouldAutoLayout } from "./layout";
 
 describe("shouldAutoLayout", () => {
   it("returns false for an empty list", () => {
@@ -124,5 +124,37 @@ describe("autoLayout", () => {
     // Wider nodes don't shift vertical spacing on a single chain
     // (rank gap is fixed) but they DO offset x to keep nodes centered.
     expect(narrow.get("a")!.y).toBe(wide.get("a")!.y);
+  });
+});
+
+describe("matchBranchOrder", () => {
+  const nodes = ["menu", "a", "b"].map((id) => ({ id, height: 100 }));
+  const edges = [
+    { source: "menu", target: "a" },
+    { source: "menu", target: "b" },
+  ];
+
+  it("flips a layout whose branches run bottom-to-top", () => {
+    const flipped = matchBranchOrder(
+      new Map([
+        ["menu", { x: 0, y: 75 }],
+        ["a", { x: 300, y: 150 }],
+        ["b", { x: 300, y: 0 }],
+      ]),
+      nodes,
+      edges,
+    );
+    expect(flipped.get("a")).toEqual({ x: 300, y: 0 });
+    expect(flipped.get("b")).toEqual({ x: 300, y: 150 });
+    expect(flipped.get("menu")).toEqual({ x: 0, y: 75 });
+  });
+
+  it("leaves a layout that already reads top-to-bottom alone", () => {
+    const positions = new Map([
+      ["menu", { x: 0, y: 75 }],
+      ["a", { x: 300, y: 0 }],
+      ["b", { x: 300, y: 150 }],
+    ]);
+    expect(matchBranchOrder(positions, nodes, edges)).toBe(positions);
   });
 });

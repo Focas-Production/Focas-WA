@@ -17,7 +17,7 @@
  * are list-only and have no canvas analogue.
  */
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   CircleAlert,
@@ -30,38 +30,26 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { orderSteps } from '@/lib/flows/steps';
 import { type ValidationIssue } from '@/lib/flows/validate';
 import {
-  NODE_META,
   NodeIconChip,
-  groupNodeTypesByCategory,
   nodeColors,
   slugify,
-  summarizeNode,
   type BuilderNode,
   type NodeType,
 } from './shared';
+import { AddStepMenu } from './add-step-menu';
 import { NodeConfigForm } from './forms/node-config-form';
 import { NodeKeySelect } from './forms/fields';
+import { TriggerPanel } from './trigger-panel';
 import { IssueLine } from './validation-panel';
-import { useFlowEditor, type BuilderState } from './flow-editor-state';
+import {
+  useFlowEditor,
+  useStepLabel,
+  type BuilderState,
+} from './flow-editor-state';
 
 // ============================================================
 // Local state shape — mirrors the DB but the configs are typed
@@ -87,10 +75,11 @@ export function FlowBuilder() {
   } = useFlowEditor();
 
   // List-only UI state: which cards are expanded + scroll refs for
-  // jump-to-node. The flash itself is read from context (flashKey)
+  // jump-to-node. Cards start collapsed so the whole flow is readable
+  // as a short outline. The flash itself is read from context (flashKey)
   // so canvas + list share the same source of truth.
   const [expanded, setExpanded] = useState<Set<string>>(
-    () => new Set(state.nodes.map((n) => n.node_key))
+    () => new Set()
   );
   const nodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
@@ -154,23 +143,39 @@ export function FlowBuilder() {
     });
   }, [flashKey]);
 
+  const orderedNodes = useMemo(
+    () => orderSteps(state.nodes, state.entry_node_id),
+    [state.nodes, state.entry_node_id]
+  );
+  // With a Start step in charge there is nothing to pick, so the entry
+  // controls only appear for older flows that begin at some other step.
+  const startsAtStartStep =
+    state.nodes.find((n) => n.node_key === state.entry_node_id)?.node_type ===
+    'start';
+
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-7">
-      <TriggerPanel
-        state={state}
-        setState={setState}
-        triggerIssues={issues.filter((i) => i.scope === 'trigger')}
-        t={t}
-      />
+      <section className="border-border bg-card rounded-lg border p-4">
+        <TriggerPanel />
+      </section>
 
-      <EntryPicker state={state} setState={setState} t={t} />
+      {!startsAtStartStep && (
+        <EntryPicker state={state} setState={setState} t={t} />
+      )}
 
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-foreground text-sm font-semibold">
             {t('nodesTitle', { count: state.nodes.length })}
           </h2>
-          <AddNodeButton onAdd={addNode} t={t} />
+          <AddStepMenu
+            onPick={addNode}
+            ariaLabel={t('addNode')}
+            className="border-border bg-card text-foreground hover:bg-muted inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t('addNode')}
+          </AddStepMenu>
         </div>
 
         {state.nodes.length === 0 ? (
@@ -178,13 +183,14 @@ export function FlowBuilder() {
             {t.rich('nodesEmpty', { strong: (chunks) => <strong>{chunks}</strong> })}
           </div>
         ) : (
-          state.nodes.map((node) => (
+          orderedNodes.map((node) => (
             <NodeCard
               key={node.node_key}
               node={node}
               allNodes={state.nodes}
               expanded={expandedWithFlash.has(node.node_key)}
               isEntry={state.entry_node_id === node.node_key}
+              canSetEntry={!startsAtStartStep}
               isFlashed={flashKey === node.node_key}
               cardRef={setNodeRef(node.node_key)}
               issues={issues.filter(
@@ -203,140 +209,6 @@ export function FlowBuilder() {
         )}
       </section>
     </div>
-  );
-}
-
-// ============================================================
-// Keyword trigger input
-// ============================================================
-
-/**
- * Comma-separated keyword entry. Keeps a local draft string so the
- * comma (and trailing space) the user types survive until they're done
- * — parsing into the keywords array on every keystroke stripped the
- * trailing comma the instant it was typed, making it impossible to
- * start a second keyword (issue #234). We commit on blur / Enter, then
- * re-display the cleaned, rejoined form. Seeded once on mount; the
- * component unmounts/remounts when the trigger type changes, so the
- * seed stays in sync. Mirrors the automations builder's KeywordMatchConfig.
- */
-function KeywordsInput({
-  keywords,
-  onChange,
-  t,
-}: {
-  keywords: string[];
-  onChange: (keywords: string[]) => void;
-  t: ReturnType<typeof useTranslations>;
-}) {
-  const [draft, setDraft] = useState(keywords.join(', '));
-
-  function commit() {
-    const parsed = draft
-      .split(',')
-      .map((k) => k.trim())
-      .filter(Boolean);
-    setDraft(parsed.join(', '));
-    onChange(parsed);
-  }
-
-  return (
-    <Input
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          commit();
-        }
-      }}
-      placeholder={t('keywordsPlaceholder')}
-      className="bg-muted"
-    />
-  );
-}
-
-// ============================================================
-// Trigger panel
-// ============================================================
-
-function TriggerPanel({
-  state,
-  setState,
-  triggerIssues,
-  t,
-}: {
-  state: BuilderState;
-  setState: React.Dispatch<React.SetStateAction<BuilderState>>;
-  triggerIssues: ValidationIssue[];
-  t: ReturnType<typeof useTranslations>;
-}) {
-  return (
-    <section className="border-border bg-card rounded-lg border p-4">
-      <h2 className="text-foreground mb-3 text-sm font-semibold">{t('triggerTitle')}</h2>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div>
-          <label className="text-muted-foreground mb-1 block text-xs">
-            {t('whenLabel')}
-          </label>
-          <Select
-            value={state.trigger_type}
-            onValueChange={(v) =>
-              setState((s) => ({
-                ...s,
-                trigger_type: v as BuilderState['trigger_type'],
-                trigger_config:
-                  v === 'keyword' ? { keywords: [] } : v === 'manual' ? {} : {},
-              }))
-            }
-          >
-            <SelectTrigger className="bg-muted">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="keyword">
-                {t('triggerKeywordTitle')}
-              </SelectItem>
-              <SelectItem value="first_inbound_message">
-                {t('triggerFirstInboundTitle')}
-              </SelectItem>
-              <SelectItem value="manual">
-                {t('triggerManualTitle')}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        {state.trigger_type === 'keyword' && (
-          <div>
-            <label className="text-muted-foreground mb-1 block text-xs">
-              {t('keywordsLabel')}
-            </label>
-            <KeywordsInput
-              keywords={
-                Array.isArray(state.trigger_config.keywords)
-                  ? (state.trigger_config.keywords as string[])
-                  : []
-              }
-              onChange={(keywords) =>
-                setState((s) => ({
-                  ...s,
-                  trigger_config: { ...s.trigger_config, keywords },
-                }))
-              }
-              t={t}
-            />
-          </div>
-        )}
-      </div>
-      {triggerIssues.length > 0 && (
-        <div className="mt-3 flex flex-col gap-1">
-          {triggerIssues.map((i, ix) => (
-            <IssueLine key={ix} issue={i} />
-          ))}
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -378,6 +250,7 @@ function NodeCard({
   allNodes,
   expanded,
   isEntry,
+  canSetEntry,
   isFlashed,
   cardRef,
   issues,
@@ -392,6 +265,7 @@ function NodeCard({
   allNodes: BuilderNode[];
   expanded: boolean;
   isEntry: boolean;
+  canSetEntry: boolean;
   isFlashed: boolean;
   cardRef: (el: HTMLDivElement | null) => void;
   issues: ValidationIssue[];
@@ -402,11 +276,10 @@ function NodeCard({
   onSetEntry: () => void;
   t: ReturnType<typeof useTranslations>;
 }) {
-  const meta = NODE_META[node.node_type];
   const c = nodeColors(node.node_type);
   const hasError = issues.some((i) => i.severity === 'error');
-  const tSummary = useTranslations('Flows.summary');
-  const preview = summarizeNode(node, tSummary);
+  const { title, detail: preview } = useStepLabel()(node);
+  const isStart = isEntry && node.node_type === 'start';
   return (
     <div
       ref={cardRef}
@@ -434,15 +307,12 @@ function NodeCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span
-              className="truncate text-[11px] font-semibold tracking-wider uppercase"
+              className="truncate text-sm font-semibold"
               style={{ color: c.text }}
             >
-              {t(`nodes.${node.node_type}.label`)}
+              {title}
             </span>
-            <code className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-[10px]">
-              {node.node_key}
-            </code>
-            {isEntry && (
+            {isEntry && !isStart && (
               <Badge
                 variant="outline"
                 className="border-primary/40 bg-primary/10 text-primary text-[10px]"
@@ -477,21 +347,23 @@ function NodeCard({
           />
           <div className="border-border mt-4 flex items-center justify-between border-t pt-3">
             <div className="flex items-center gap-2">
-              {!isEntry && (
+              {!isEntry && canSetEntry && (
                 <Button variant="ghost" size="sm" onClick={onSetEntry}>
                   {t('setAsEntry')}
                 </Button>
               )}
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onRemove}
-              className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {t('removeNode')}
-            </Button>
+            {!isStart && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onRemove}
+                className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t('removeNode')}
+              </Button>
+            )}
           </div>
           {issues.length > 0 && (
             <div className="mt-3 flex flex-col gap-1 rounded-md bg-red-500/5 p-2">
@@ -572,60 +444,5 @@ function NodeConfigWithAdvanced({
         )}
       </div>
     </div>
-  );
-}
-
-// ============================================================
-// Add-node menu
-// ============================================================
-
-function AddNodeButton({ onAdd, t }: { onAdd: (type: NodeType) => void; t: ReturnType<typeof useTranslations> }) {
-  const types: NodeType[] = [
-    'start',
-    'send_buttons',
-    'send_list',
-    'send_message',
-    'send_media',
-    'collect_input',
-    'condition',
-    'set_tag',
-    'handoff',
-    'end',
-  ];
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        className="border-border bg-card text-foreground hover:bg-muted inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors"
-        aria-label={t('addNode')}
-      >
-        <Plus className="h-3.5 w-3.5" />
-        {t('addNode')}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="border-border bg-popover">
-        {groupNodeTypesByCategory(types).map((group, i) => (
-          // A DropdownMenuGroup (base-ui Menu.Group) is REQUIRED here:
-          // DropdownMenuLabel is base-ui's Menu.GroupLabel, which throws
-          // at render if it can't find a Menu.Group ancestor context. A
-          // plain <div> wrapper made opening this menu crash the page.
-          <Fragment key={group.id}>
-            {i > 0 && <DropdownMenuSeparator />}
-            <DropdownMenuGroup>
-              <DropdownMenuLabel className="text-muted-foreground text-[11px] font-semibold tracking-wider uppercase">
-                {t(`categories.${group.id}`)}
-              </DropdownMenuLabel>
-              {group.types.map((t_type) => {
-                const meta = NODE_META[t_type];
-                return (
-                  <DropdownMenuItem key={t_type} onClick={() => onAdd(t_type)}>
-                    <meta.icon className={cn('h-3.5 w-3.5', meta.color)} />
-                    {t(`nodes.${t_type}.label`)}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuGroup>
-          </Fragment>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }

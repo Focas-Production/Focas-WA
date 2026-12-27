@@ -1,20 +1,20 @@
 'use client';
 
 /**
- * Canvas / mind-map view of a flow. Editable, in parity with the
- * list view for everything except the trigger / header / fallback
- * panels (those are list-only — they don't fit visually inside a
- * node graph and the user can switch to List for them).
+ * Diagram view of a flow, read left to right. Editable, in parity with
+ * the list view. The trigger is shown on the Start card and edited in
+ * its side panel.
  *
  * What this view does:
  *   - Renders every flow_node as a draggable tile, pan + zoom +
  *     minimap. Drag positions persist via the editor context
  *     (writing on dragStop, not every frame).
- *   - Renders edges between nodes, labeled per slot (button title,
- *     "true" / "false", list row title) so a branching flow reads
- *     as a real decision tree.
+ *   - Renders each choice (button, list row, yes / no) as a row on
+ *     the card, with an arrow leaving from that row.
+ *   - Shows a "+" on every choice that leads nowhere yet; picking a
+ *     step type there adds it, wires it, and opens it for editing.
  *   - Click a node → side-sheet opens with the same per-node form
- *     the list view uses, plus "Set as entry" / "Delete".
+ *     the list view uses, plus "Delete".
  *   - Drag from a source handle on one node to a target handle on
  *     another → wires that slot's `next_node_key`. Per-slot handles
  *     for multi-outgoing types (condition, send_buttons, send_list)
@@ -36,13 +36,14 @@
  * list view reads.
  */
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   applyNodeChanges,
   Background,
   BackgroundVariant,
   Controls,
   Handle,
+  MarkerType,
   MiniMap,
   Panel,
   Position,
@@ -57,7 +58,7 @@ import {
   type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Plus, Trash2 } from 'lucide-react';
+import { CircleAlert, Plus, Trash2, WandSparkles } from 'lucide-react';
 
 import { useTranslations } from 'next-intl';
 
@@ -76,81 +77,180 @@ import {
   deriveCanvasEdges,
   outgoingSlots,
 } from '@/lib/flows/edges';
-import { autoLayout, shouldAutoLayout } from '@/lib/flows/layout';
 import {
-  NODE_META,
+  autoLayout,
+  matchBranchOrder,
+  shouldAutoLayout,
+} from '@/lib/flows/layout';
+import {
   NodeIconChip,
-  groupNodeTypesByCategory,
   nodeColors,
   summarizeNode,
   type BuilderNode,
   type NodeType,
 } from './shared';
+import { AddStepMenu } from './add-step-menu';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { useFlowEditor } from './flow-editor-state';
+  applyNodePositions,
+  useFlowEditor,
+  useStepLabel,
+  type BuilderState,
+} from './flow-editor-state';
 import { NodeConfigForm } from './forms/node-config-form';
+import { TriggerPanel } from './trigger-panel';
 
 // React-Flow node `data` payload — the bits our custom renderer needs.
 interface NodeData extends Record<string, unknown> {
   node: BuilderNode;
-  isEntry: boolean;
   /** Validator's "look here" pulse — flashes the card border for
    *  ~1.6s. Drives a CSS animation, doesn't change layout. */
   isFlashed: boolean;
+  /** Outgoing slot ids that already lead somewhere. */
+  connectedSlots: Set<string>;
+  onAddNext: (sourceKey: string, slotId: string, type: NodeType) => void;
 }
 
-const NODE_WIDTH = 240;
-// Best-effort default; actual height varies by summary length but
-// dagre needs SOMETHING to compute rank spacing. Underestimating is
-// safer than over (tighter layout that still doesn't overlap).
-const NODE_HEIGHT = 90;
+const NODE_WIDTH = 270;
+const FIT_VIEW = { padding: 0.15, maxZoom: 1 };
+const LAYOUT = { direction: 'LR', rankSep: 110, nodeSep: 40 } as const;
+/** Small flows fit on screen; the minimap only earns its space beyond this. */
+const MINIMAP_MIN_NODES = 9;
+
+/** Step types whose outgoing paths are choices, shown as one row each. */
+const BRANCHING: ReadonlySet<NodeType> = new Set([
+  'send_buttons',
+  'send_list',
+  'condition',
+]);
+
+/** Rough card height for the first layout, before cards are measured. */
+function estimateHeight(node: BuilderNode): number {
+  const rows = BRANCHING.has(node.node_type) ? outgoingSlots(node).length : 0;
+  return 120 + rows * 38;
+}
+
+function layoutNodes(
+  nodes: BuilderNode[],
+  heights?: Map<string, number | undefined>
+) {
+  const boxes = nodes.map((n) => ({
+    id: n.node_key,
+    width: NODE_WIDTH,
+    height: heights?.get(n.node_key) ?? estimateHeight(n),
+  }));
+  const edges = deriveCanvasEdges(nodes);
+  return matchBranchOrder(autoLayout(boxes, edges, LAYOUT), boxes, edges);
+}
 
 // ============================================================
-// Custom node — one card per flow node, styled to match the list
-// view's collapsed card so the two views feel like the same product.
+// Custom node — one card per step, written the way the customer
+// experiences it: the message text, then the choices they can tap.
 // ============================================================
 
-// Echo the design's green/red branch ports for the condition node's
-// true / false slots; every other slot inherits the node's own hue.
-// The true/false hues are derived from the start (emerald) and handoff
-// (rose) node colors so all branch/port colors stay single-sourced in
-// NODE_HUE — a palette tweak there can't leave these stale.
-function slotColor(nodeType: NodeType, slotId: string, fallback: string) {
-  if (nodeType === 'condition' && slotId === 'true') {
-    return nodeColors('start').solid;
+// Green / red for a condition's yes / no paths; every other slot
+// inherits the step's own hue. Derived from the start (emerald) and
+// handoff (rose) colors so branch colors stay single-sourced in NODE_HUE.
+function slotColor(nodeType: NodeType, slotId: string) {
+  if (nodeType === 'condition') {
+    return nodeColors(slotId === 'true' ? 'start' : 'handoff').solid;
   }
-  if (nodeType === 'condition' && slotId === 'false') {
-    return nodeColors('handoff').solid;
+  return nodeColors(nodeType).solid;
+}
+
+/** What the card says under its title; null when still to be filled in. */
+function useCardText(node: BuilderNode, state: BuilderState): string | null {
+  const t = useTranslations('Flows.builder');
+  const tSummary = useTranslations('Flows.summary');
+  const text = (key: string) => {
+    const v = node.config[key];
+    return typeof v === 'string' && v.trim() ? v.trim() : null;
+  };
+  switch (node.node_type) {
+    case 'start': {
+      if (state.trigger_type === 'manual') return t('startsManually');
+      if (state.trigger_type === 'first_inbound_message') {
+        return t('startsOnFirstMessage');
+      }
+      const keywords = Array.isArray(state.trigger_config.keywords)
+        ? (state.trigger_config.keywords as string[])
+        : [];
+      return keywords.length > 0
+        ? t('startsOnKeyword', {
+            keywords: keywords.map((k) => `“${k}”`).join(', '),
+          })
+        : t('startsNoKeyword');
+    }
+    case 'send_message':
+    case 'send_buttons':
+    case 'send_list':
+      return text('text');
+    case 'collect_input':
+      return text('prompt_text');
+    case 'handoff': {
+      const note = text('note');
+      return note ? t('agentNote', { note }) : t('nodes.handoff.blurb');
+    }
+    case 'end':
+      return t('nodes.end.blurb');
+    default:
+      return summarizeNode(node, tSummary);
   }
-  return fallback;
 }
 
 function FlowNodeCard({ data, selected }: NodeProps) {
   const t = useTranslations('Flows.builder');
-  const { node, isEntry, isFlashed } = data as NodeData;
-  const meta = NODE_META[node.node_type];
+  const { state, issues } = useFlowEditor();
+  const { node, isFlashed, connectedSlots, onAddNext } = data as NodeData;
   const c = nodeColors(node.node_type);
-  const tSummary = useTranslations('Flows.summary');
-  const summary = summarizeNode(node, tSummary);
+  const { title } = useStepLabel()(node);
+  const text = useCardText(node, state);
   const slots = outgoingSlots(node);
-  // Start nodes are entry-only; nothing ever targets them, so they
-  // don't need an incoming Handle. Every other node type accepts
-  // incoming edges (including terminal handoff / end — they're the
-  // common targets).
+  const branching = BRANCHING.has(node.node_type);
+  // Start is entry-only; nothing leads into it, so no incoming handle.
   const hasTarget = node.node_type !== 'start';
-  // Single-slot nodes get a single source handle floated on the right
-  // edge of the card. Multi-slot nodes (condition, send_buttons,
-  // send_list) render slot rows inline so each handle visually sits
-  // next to the slot it represents.
-  const isMultiSlot = slots.length > 1;
+  const hasError = issues.some(
+    (i) =>
+      i.severity === 'error' &&
+      (i.node_key === node.node_key ||
+        (node.node_type === 'start' && i.scope === 'trigger'))
+  );
+
+  const renderOutlet = (slotId: string, label: string) => {
+    const color = slotColor(node.node_type, slotId);
+    return (
+      <>
+        <Handle
+          type="source"
+          id={slotId}
+          position={Position.Right}
+          // Rows sit inside the card's padding; pull the dot out to its edge.
+          style={{ borderColor: color, right: branching ? -14 : 0 }}
+          className="!bg-card !h-3 !w-3 !border-2"
+        />
+        {!connectedSlots.has(slotId) && (
+          // React events bubble through the menu's portal, so stop them
+          // here or picking a step type would also "click" this card.
+          <div
+            className="nodrag nopan absolute top-1/2 z-10 -translate-y-1/2"
+            style={{ right: branching ? -56 : -42 }}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <AddStepMenu
+              allowStart={false}
+              side="right"
+              onPick={(type) => onAddNext(node.node_key, slotId, type)}
+              ariaLabel={t('addNextStepFor', { name: label })}
+              className="border-primary bg-card text-primary hover:bg-primary hover:text-primary-foreground flex h-7 w-7 items-center justify-center rounded-full border border-dashed transition-colors"
+            >
+              <Plus className="h-4 w-4" />
+            </AddStepMenu>
+          </div>
+        )}
+      </>
+    );
+  };
+
   return (
     <div
       style={
@@ -159,17 +259,18 @@ function FlowNodeCard({ data, selected }: NodeProps) {
           '--nc-soft': c.soft,
           '--nc-ring': c.ring,
           '--nc-text': c.text,
-          borderColor: selected ? c.solid : undefined,
           boxShadow: selected
             ? `0 0 0 1px ${c.solid}, 0 14px 36px -12px ${c.ring}`
             : undefined,
         } as React.CSSProperties
       }
       className={cn(
-        'bg-card relative max-w-[260px] min-w-[220px] rounded-xl border px-3.5 py-3 text-left shadow-[0_2px_6px_rgba(0,0,0,0.18)] transition-[box-shadow,border-color]',
+        'bg-card relative w-[270px] cursor-pointer rounded-xl border px-3.5 py-3 text-left shadow-[0_2px_6px_rgba(0,0,0,0.18)] transition-[box-shadow,border-color]',
         selected
           ? 'border-[var(--nc)]'
-          : 'border-border hover:border-[var(--nc-ring)]',
+          : hasError
+            ? 'border-red-500/60'
+            : 'border-border hover:border-[var(--nc-ring)]',
         // Flash overrides hover/selected colors briefly. Tailwind's
         // built-in `animate-pulse` is too gentle; a ring with the
         // amber accent matches the list view's flash semantics.
@@ -180,75 +281,62 @@ function FlowNodeCard({ data, selected }: NodeProps) {
         <Handle
           type="target"
           position={Position.Left}
-          className="!bg-card !h-2.5 !w-2.5 !border-2 !border-[var(--nc-ring)]"
+          className="!bg-card !h-3 !w-3 !border-2 !border-[var(--nc)]"
         />
       )}
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2.5">
         <NodeIconChip
           type={node.node_type}
-          size={24}
-          iconSize={14}
+          size={28}
+          iconSize={16}
           className="rounded-md"
         />
         <span
-          className="truncate text-[10.5px] font-semibold tracking-wider uppercase"
+          className="min-w-0 flex-1 truncate text-sm font-semibold"
           style={{ color: c.text }}
         >
-          {t(`nodes.${node.node_type}.label`)}
+          {title}
         </span>
-        {isEntry && (
-          <span className="border-border text-muted-foreground ml-auto rounded border px-1.5 py-0.5 text-[8.5px] font-bold tracking-[0.1em] uppercase">
-            {t('badgeEntry')}
+        {hasError && (
+          <span title={t('needsAttention')} className="shrink-0 text-red-500">
+            <CircleAlert className="h-4 w-4" aria-label={t('needsAttention')} />
           </span>
         )}
       </div>
-      <div className="text-muted-foreground mt-2 truncate font-mono text-[11px]">
-        {node.node_key}
-      </div>
-      {summary && (
-        <div className="text-muted-foreground mt-1 line-clamp-2 text-xs leading-relaxed">
-          {summary}
+      <p
+        className={cn(
+          'mt-2 line-clamp-3 text-[13px] leading-relaxed break-words',
+          text ? 'text-foreground' : 'text-muted-foreground italic'
+        )}
+      >
+        {text ?? t('fillInStep')}
+      </p>
+
+      {branching && slots.length > 0 && (
+        <div className="mt-3 flex flex-col gap-1.5">
+          {slots.map((slot) => {
+            const label =
+              node.node_type === 'condition'
+                ? t(slot.id === 'true' ? 'branchYes' : 'branchNo')
+                : slot.label;
+            return (
+              <div key={slot.id} className="relative">
+                <div
+                  className="bg-muted text-foreground truncate rounded-lg border px-3 py-1.5 text-center text-[13px] font-medium"
+                  style={{ borderColor: slotColor(node.node_type, slot.id) }}
+                  title={label}
+                >
+                  {label}
+                </div>
+                {renderOutlet(slot.id, label)}
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {isMultiSlot && (
-        <div className="border-border mt-2.5 flex flex-col gap-1 border-t pt-2.5">
-          {slots.map((slot) => (
-            <div
-              key={slot.id}
-              className="text-muted-foreground relative flex items-center justify-between gap-2 rounded px-1 py-0.5 text-[11px]"
-            >
-              <span className="truncate" title={slot.label}>
-                {slot.label}
-              </span>
-              <Handle
-                type="source"
-                id={slot.id}
-                position={Position.Right}
-                style={{
-                  borderColor: slotColor(node.node_type, slot.id, c.solid),
-                }}
-                // Override default absolute positioning so the handle
-                // sits flush with the right edge of the card instead
-                // of floating at vertical center. The negative offset
-                // matches the card's px-3 + the handle's own radius.
-                className="!bg-card !relative !top-auto !right-auto !h-2.5 !w-2.5 !translate-x-[14px] !transform-none !border-2"
-              />
-            </div>
-          ))}
-        </div>
-      )}
-
-      {!isMultiSlot && slots.length === 1 && (
-        <Handle
-          type="source"
-          id={slots[0].id}
-          position={Position.Right}
-          style={{ borderColor: c.solid }}
-          className="!bg-card !h-2.5 !w-2.5 !border-2"
-        />
-      )}
+      {!branching && slots.length === 1 && renderOutlet(slots[0].id, title)}
     </div>
   );
 }
@@ -278,6 +366,7 @@ function FlowCanvasInner() {
   const {
     state,
     setState,
+    addNodeAfter,
     updateNodeConfig,
     updateNodePosition,
     updateNodePositions,
@@ -300,21 +389,18 @@ function FlowCanvasInner() {
     [selectedNodeKey, builderNodes]
   );
 
-  const autoLayoutPositions = useMemo(() => {
-    const canvasEdges = deriveCanvasEdges(builderNodes);
+  const autoLayoutPositions = useMemo(
+    () => (shouldAutoLayout(builderNodes) ? layoutNodes(builderNodes) : null),
+    [builderNodes]
+  );
 
-    return shouldAutoLayout(builderNodes)
-      ? autoLayout(
-          builderNodes.map((n) => ({
-            id: n.node_key,
-            width: NODE_WIDTH,
-            height: NODE_HEIGHT,
-          })),
-          canvasEdges.map((e) => ({ source: e.source, target: e.target })),
-          { direction: 'TB' }
-        )
-      : null;
-  }, [builderNodes]);
+  // Add a step after an open branch and go straight to filling it in.
+  const handleAddNext = useCallback(
+    (sourceKey: string, slotId: string, type: NodeType) => {
+      setSelectedNodeKey(addNodeAfter(sourceKey, slotId, type));
+    },
+    [addNodeAfter]
+  );
 
   // If dagre had to place an all-zero flow, persist the generated
   // positions into editor state once. Otherwise the next drag would
@@ -332,6 +418,11 @@ function FlowCanvasInner() {
   }, [autoLayoutPositions, updateNodePositions]);
 
   const derivedRfNodes = useMemo(() => {
+    const connected = new Map<string, Set<string>>();
+    for (const e of deriveCanvasEdges(builderNodes)) {
+      const slots = connected.get(e.source) ?? new Set<string>();
+      connected.set(e.source, slots.add(e.sourceHandle));
+    }
     const nodes: RfNode<NodeData>[] = builderNodes.map((n) => {
       const fallback = autoLayoutPositions?.get(n.node_key);
       return {
@@ -343,20 +434,36 @@ function FlowCanvasInner() {
         },
         data: {
           node: n,
-          isEntry: n.node_key === entryNodeId,
           isFlashed: n.node_key === flashKey,
+          connectedSlots: connected.get(n.node_key) ?? new Set<string>(),
+          onAddNext: handleAddNext,
         },
+        // The flow always begins at Start, so a stray Backspace can't
+        // remove it and leave the flow without a beginning.
+        deletable: !(n.node_type === 'start' && n.node_key === entryNodeId),
       };
     });
 
     return nodes;
-  }, [builderNodes, entryNodeId, flashKey, autoLayoutPositions]);
+  }, [builderNodes, entryNodeId, flashKey, autoLayoutPositions, handleAddNext]);
 
   const [rfNodes, setRfNodes] = useState<RfNode<NodeData>[]>(derivedRfNodes);
 
-  useEffect(() => {
-    setRfNodes(derivedRfNodes);
-  }, [derivedRfNodes]);
+  // Sync during render (not in an effect) when the flow changes. Keeps
+  // React-Flow's measured size / selection so cards don't blink while
+  // the user types in the side panel.
+  const [syncedFrom, setSyncedFrom] = useState(derivedRfNodes);
+  if (syncedFrom !== derivedRfNodes) {
+    setSyncedFrom(derivedRfNodes);
+    const old = new Map(rfNodes.map((n) => [n.id, n]));
+    setRfNodes(
+      derivedRfNodes.map((n) => ({
+        ...n,
+        measured: old.get(n.id)?.measured,
+        selected: old.get(n.id)?.selected,
+      }))
+    );
+  }
 
   const rfEdges = useMemo(() => {
     const canvasEdges = deriveCanvasEdges(builderNodes);
@@ -364,19 +471,25 @@ function FlowCanvasInner() {
     // sourceHandle is now wired up — the FlowNodeCard renders a Handle
     // per slot whose id matches the scheme in edges.ts, so React-Flow
     // can hang the arrow off the right place on each card.
-    const rfEdges: RfEdge[] = canvasEdges.map((e) => ({
-      id: e.id,
-      source: e.source,
-      target: e.target,
-      sourceHandle: e.sourceHandle,
-      label: e.label,
-      // Mode-aware via CSS tokens so edge chrome flips with light/dark.
-      labelStyle: { fill: 'var(--muted-foreground)', fontSize: 11 },
-      labelBgStyle: { fill: 'var(--card)' },
-      labelBgPadding: [4, 2] as [number, number],
-      labelBgBorderRadius: 4,
-      style: { stroke: 'var(--border)', strokeWidth: 1.5 },
-    }));
+    // No edge labels: each arrow leaves from the button / answer it
+    // belongs to, so repeating the text on the line is just noise.
+    const types = new Map(builderNodes.map((n) => [n.node_key, n.node_type]));
+    const rfEdges: RfEdge[] = canvasEdges.map((e) => {
+      const color = slotColor(types.get(e.source)!, e.sourceHandle);
+      return {
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        sourceHandle: e.sourceHandle,
+        style: { stroke: color, strokeWidth: 2 },
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color,
+          width: 18,
+          height: 18,
+        },
+      };
+    });
 
     return rfEdges;
   }, [builderNodes]);
@@ -402,6 +515,25 @@ function FlowCanvasInner() {
     [updateNodePosition]
   );
 
+  // "Tidy up" — redo the left-to-right layout using real card sizes.
+  const handleTidy = useCallback(() => {
+    const heights = new Map(
+      reactFlow.getNodes().map((n) => [n.id, n.measured?.height])
+    );
+    setState((s) => ({
+      ...s,
+      nodes: applyNodePositions(
+        s.nodes,
+        Object.fromEntries(layoutNodes(s.nodes, heights))
+      ),
+    }));
+    // Wait for the new positions to render before framing them.
+    window.setTimeout(
+      () => void reactFlow.fitView({ ...FIT_VIEW, duration: 300 }),
+      60
+    );
+  }, [reactFlow, setState]);
+
   // Pan to the flashed node when the validator panel requests one.
   // Animate over 400ms; landing zoom is whatever the user already has
   // (don't force a zoom reset — that would be jarring mid-edit).
@@ -410,7 +542,7 @@ function FlowCanvasInner() {
     const node = builderNodes.find((n) => n.node_key === flashKey);
     if (!node) return;
     const x = (node.position_x ?? 0) + NODE_WIDTH / 2;
-    const y = (node.position_y ?? 0) + NODE_HEIGHT / 2;
+    const y = (node.position_y ?? 0) + estimateHeight(node) / 2;
     reactFlow.setCenter(x, y, {
       zoom: reactFlow.getZoom(),
       duration: 400,
@@ -514,7 +646,7 @@ function FlowCanvasInner() {
     return (
       <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 text-sm">
         <p>{t('noNodesYet')}</p>
-        <CanvasAddNodeButton t={t} />
+        <CanvasAddNodeButton onAdded={setSelectedNodeKey} />
       </div>
     );
   }
@@ -527,7 +659,7 @@ function FlowCanvasInner() {
           edges={rfEdges}
           nodeTypes={NODE_TYPES}
           fitView
-          fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+          fitViewOptions={FIT_VIEW}
           proOptions={{ hideAttribution: true }}
           onNodesChange={handleNodesChange}
           onNodeDragStop={handleNodeDragStop}
@@ -558,19 +690,29 @@ function FlowCanvasInner() {
             className="!border-border !bg-card [&_button]:!border-border [&_button]:!bg-card [&_button:hover]:!bg-muted [&_button_svg]:!fill-foreground !overflow-hidden !rounded-xl !border !shadow-[0_6px_20px_-8px_rgba(0,0,0,0.5)]"
             showInteractive={false}
           />
-          <MiniMap
-            pannable
-            zoomable
-            nodeColor={(n) =>
-              nodeColors((n.data as NodeData).node.node_type).solid
-            }
-            nodeStrokeWidth={0}
-            nodeBorderRadius={3}
-            maskColor="color-mix(in oklch, var(--background) 70%, transparent)"
-            className="!border-border !bg-card !rounded-xl !border !shadow-[0_6px_20px_-8px_rgba(0,0,0,0.5)]"
-          />
-          <Panel position="top-left" className="!top-4 !left-4">
-            <CanvasAddNodeButton t={t} />
+          {builderNodes.length >= MINIMAP_MIN_NODES && (
+            <MiniMap
+              pannable
+              zoomable
+              nodeColor={(n) =>
+                nodeColors((n.data as NodeData).node.node_type).solid
+              }
+              nodeStrokeWidth={0}
+              nodeBorderRadius={3}
+              maskColor="color-mix(in oklch, var(--background) 70%, transparent)"
+              className="!border-border !bg-card !rounded-xl !border !shadow-[0_6px_20px_-8px_rgba(0,0,0,0.5)]"
+            />
+          )}
+          <Panel position="top-left" className="!top-4 !left-4 flex gap-2">
+            <CanvasAddNodeButton onAdded={setSelectedNodeKey} />
+            <button
+              type="button"
+              onClick={handleTidy}
+              className="border-border bg-card text-foreground hover:bg-muted inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[13px] font-medium transition-colors"
+            >
+              <WandSparkles className="h-4 w-4" />
+              {t('tidyUp')}
+            </button>
           </Panel>
         </ReactFlow>
       </div>
@@ -578,6 +720,10 @@ function FlowCanvasInner() {
       <NodeEditSheet
         node={selectedNode}
         isEntry={selectedNode?.node_key === entryNodeId}
+        canSetEntry={
+          builderNodes.find((n) => n.node_key === entryNodeId)?.node_type !==
+          'start'
+        }
         allNodes={builderNodes}
         onClose={() => setSelectedNodeKey(null)}
         onUpdateConfig={onSelectedUpdateConfig}
@@ -598,6 +744,7 @@ function FlowCanvasInner() {
 function NodeEditSheet({
   node,
   isEntry,
+  canSetEntry,
   allNodes,
   onClose,
   onUpdateConfig,
@@ -607,6 +754,8 @@ function NodeEditSheet({
 }: {
   node: BuilderNode | null;
   isEntry: boolean;
+  /** Only older flows that don't begin at a Start step need this. */
+  canSetEntry: boolean;
   allNodes: BuilderNode[];
   onClose: () => void;
   onUpdateConfig: (patch: Record<string, unknown>) => void;
@@ -617,6 +766,7 @@ function NodeEditSheet({
   // Sheet is controlled — opens when a node is selected, closes via
   // Esc / overlay / close button (all delegated to onClose).
   const open = node !== null;
+  const stepLabel = useStepLabel();
   if (!node) {
     return (
       <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
@@ -624,8 +774,8 @@ function NodeEditSheet({
       </Sheet>
     );
   }
-  const meta = NODE_META[node.node_type];
   const c = nodeColors(node.node_type);
+  const isStart = isEntry && node.node_type === 'start';
   return (
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
       <SheetContent
@@ -635,9 +785,9 @@ function NodeEditSheet({
         <SheetHeader className="border-border flex-row items-center gap-3 space-y-0 border-b px-5 py-4">
           <NodeIconChip type={node.node_type} size={36} iconSize={18} />
           <div className="min-w-0 flex-1">
-            <SheetTitle className="flex items-center gap-2 text-[11px] font-semibold tracking-wider uppercase">
-              <span style={{ color: c.text }}>{t(`nodes.${node.node_type}.label`)}</span>
-              {isEntry && (
+            <SheetTitle className="flex items-center gap-2 text-base font-semibold">
+              <span style={{ color: c.text }}>{stepLabel(node).title}</span>
+              {isEntry && !isStart && (
                 <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-emerald-300 uppercase">
                   {t('badgeEntry')}
                 </span>
@@ -647,12 +797,10 @@ function NodeEditSheet({
               {t(`nodes.${node.node_type}.blurb`)}
             </SheetDescription>
           </div>
-          <code className="bg-muted text-muted-foreground shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px]">
-            {node.node_key}
-          </code>
         </SheetHeader>
 
-        <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
+        <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+          {isStart && <TriggerPanel />}
           <NodeConfigForm
             node={node}
             allNodes={allNodes}
@@ -662,22 +810,29 @@ function NodeEditSheet({
         </div>
 
         <SheetFooter className="border-border border-t px-5 py-3 sm:flex-row sm:justify-between">
-          {!isEntry ? (
+          {!isEntry && canSetEntry ? (
             <Button variant="ghost" size="sm" onClick={onSetEntry}>
               {t('setAsEntry')}
             </Button>
           ) : (
             <span />
           )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onDelete}
-            className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            {t('deleteNode')}
-          </Button>
+          <div className="flex items-center gap-2">
+            {!isStart && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onDelete}
+                className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t('deleteNode')}
+              </Button>
+            )}
+            <Button size="sm" onClick={onClose}>
+              {t('done')}
+            </Button>
+          </div>
         </SheetFooter>
       </SheetContent>
     </Sheet>
@@ -685,106 +840,39 @@ function NodeEditSheet({
 }
 
 // ============================================================
-// Floating add-node button — bottom-right of the canvas. Mirrors
-// the list view's AddNodeButton (same dropdown menu, same NodeType
-// list, same icons via NODE_META) but drops the new node into the
-// center of the visible viewport rather than appending to a list.
+// Toolbar add button — drops an unconnected step in the middle of the
+// visible area. The "+" on each open branch is the usual way to add one.
 // ============================================================
 
-const ADD_NODE_TYPES: NodeType[] = [
-  'start',
-  'send_buttons',
-  'send_list',
-  'send_message',
-  'send_media',
-  'collect_input',
-  'condition',
-  'set_tag',
-  'handoff',
-  'end',
-];
-
-function CanvasAddNodeButton({ t }: { t: ReturnType<typeof useTranslations> }) {
+function CanvasAddNodeButton({ onAdded }: { onAdded: (key: string) => void }) {
+  const t = useTranslations('Flows.builder');
   const reactFlow = useReactFlow();
-  const { addNode, updateNodePosition } = useFlowEditor();
+  const { addNode } = useFlowEditor();
 
   const handleAdd = (type: NodeType) => {
-    const key = addNode(type);
-    // Place the new node at the visible canvas center. The Panel's
-    // own DOM lives inside ReactFlow so we can climb up to find the
-    // .react-flow root and read its bounding rect. If we can't find
-    // it (test envs, etc.), addNode's default (0, 0) is the fallback
-    // and the user can drag the node into view.
-    const root = document.querySelector('.react-flow') as HTMLElement | null;
-    if (!root) return;
-    const rect = root.getBoundingClientRect();
-    const center = reactFlow.screenToFlowPosition({
-      x: rect.left + rect.width / 2,
-      y: rect.top + rect.height / 2,
-    });
-    // NODE_WIDTH / NODE_HEIGHT are the dagre layout defaults; offset
-    // so the card sits visually centered rather than top-left at the
-    // viewport center.
-    updateNodePosition(
-      key,
-      center.x - NODE_WIDTH / 2,
-      center.y - NODE_HEIGHT / 2
+    const rect = document.querySelector('.react-flow')?.getBoundingClientRect();
+    const center =
+      rect &&
+      reactFlow.screenToFlowPosition({
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      });
+    onAdded(
+      addNode(
+        type,
+        center && { x: center.x - NODE_WIDTH / 2, y: center.y - 60 }
+      )
     );
   };
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-medium shadow-[0_6px_20px_-8px_rgba(0,0,0,0.5)] transition-colors"
-        aria-label={t('addNode')}
-      >
-        <Plus className="h-4 w-4" />
-        {t('addNode')}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="border-border bg-popover w-[268px] p-1.5"
-      >
-        {groupNodeTypesByCategory(ADD_NODE_TYPES).map((group, i) => (
-          // DropdownMenuGroup (base-ui Menu.Group) is REQUIRED: the
-          // DropdownMenuLabel below is base-ui's Menu.GroupLabel, which
-          // throws at render without a Menu.Group ancestor. A plain <div>
-          // here crashed the page when this menu opened (issue #336).
-          <Fragment key={group.id}>
-            {i > 0 && <DropdownMenuSeparator />}
-            <DropdownMenuGroup>
-              <DropdownMenuLabel className="text-muted-foreground px-2 py-1.5 text-[11px] font-semibold tracking-wider uppercase">
-                {t(`categories.${group.id}`)}
-              </DropdownMenuLabel>
-              {group.types.map((t_type) => {
-                const meta = NODE_META[t_type];
-                return (
-                  <DropdownMenuItem
-                    key={t_type}
-                    onClick={() => handleAdd(t_type)}
-                    className="gap-3 py-2"
-                  >
-                    <NodeIconChip
-                      type={t_type}
-                      size={28}
-                      iconSize={16}
-                      className="rounded-md"
-                    />
-                    <span className="flex flex-col">
-                      <span className="text-popover-foreground text-[13px] font-semibold">
-                        {t(`nodes.${t_type}.label`)}
-                      </span>
-                      <span className="text-muted-foreground text-[11.5px]">
-                        {t(`nodes.${t_type}.blurb`)}
-                      </span>
-                    </span>
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuGroup>
-          </Fragment>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <AddStepMenu
+      onPick={handleAdd}
+      ariaLabel={t('addNode')}
+      className="bg-primary text-primary-foreground hover:bg-primary-hover inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[13px] font-medium transition-colors"
+    >
+      <Plus className="h-4 w-4" />
+      {t('addNode')}
+    </AddStepMenu>
   );
 }

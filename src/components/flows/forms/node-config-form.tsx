@@ -50,6 +50,16 @@ import { uploadAccountMedia, MEDIA_MAX_BYTES } from "@/lib/storage/upload-media"
 import { slugify, type BuilderNode } from "../shared";
 import { NextNodeRow, NodeKeySelect, TextRow } from "./fields";
 
+/**
+ * First free `<prefix>_<n>`. Counting items isn't enough: after deleting
+ * option 1 of 2, "count + 1" would hand out an id that's still in use.
+ */
+function nextReplyId(prefix: string, used: string[]): string {
+  let n = used.length + 1;
+  while (used.includes(`${prefix}_${n}`)) n += 1;
+  return `${prefix}_${n}`;
+}
+
 interface NodeConfigFormProps {
   node: BuilderNode;
   allNodes: BuilderNode[];
@@ -84,6 +94,7 @@ export function NodeConfigForm({
             label={t("textToCustomer")}
             value={(cfg as { text?: string }).text ?? ""}
             onChange={(v) => onUpdateConfig({ text: v })}
+            rows={4}
           />
           <NextNodeRow
             value={(cfg as { next_node_key?: string }).next_node_key ?? ""}
@@ -214,6 +225,32 @@ export function NodeConfigForm({
   }
 }
 
+/** "Button 1  🗑" line above each tappable option's fields. */
+function OptionHeader({
+  title,
+  removeLabel,
+  onRemove,
+}: {
+  title: string;
+  removeLabel: string;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between">
+      <span className="text-xs font-semibold text-foreground">{title}</span>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={onRemove}
+        aria-label={`${removeLabel}: ${title}`}
+        className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  );
+}
+
 // ============================================================
 // send_buttons
 // ============================================================
@@ -253,7 +290,7 @@ function SendButtonsForm({
       buttons: [
         ...buttons,
         {
-          reply_id: `btn_${buttons.length + 1}`,
+          reply_id: nextReplyId("btn", buttons.map((b) => b.reply_id)),
           title: "Option",
           next_node_key: "",
         },
@@ -285,13 +322,13 @@ function SendButtonsForm({
           {buttons.map((b, i) => (
             <div
               key={i}
-              className={cn(
-                "grid grid-cols-1 gap-2 rounded-md border border-border bg-muted/40 p-3",
-                showAdvanced
-                  ? "md:grid-cols-[1fr_2fr_2fr_auto]"
-                  : "md:grid-cols-[2fr_2fr_auto]",
-              )}
+              className="flex flex-col gap-2 rounded-md border border-border bg-muted/40 p-3"
             >
+              <OptionHeader
+                title={t("buttonNumber", { count: i + 1 })}
+                removeLabel={t("removeOption")}
+                onRemove={() => removeButton(i)}
+              />
               {showAdvanced && (
                 <Input
                   value={b.reply_id}
@@ -311,6 +348,9 @@ function SendButtonsForm({
                 className="bg-muted"
                 maxLength={20}
               />
+              <span className="text-xs text-muted-foreground">
+                {t("whenTapped")}
+              </span>
               <NodeKeySelect
                 value={b.next_node_key || null}
                 nodes={allNodes}
@@ -318,14 +358,6 @@ function SendButtonsForm({
                 onChange={(v) => updateButton(i, { next_node_key: v ?? "" })}
                 placeholder={t("nextNodePlaceholder")}
               />
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => removeButton(i)}
-                className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
             </div>
           ))}
         </div>
@@ -381,6 +413,11 @@ function SendListForm({
 }) {
   const sections = cfg.sections ?? [];
   const totalRows = sections.reduce((sum, s) => sum + s.rows.length, 0);
+  const nextRowId = () =>
+    nextReplyId(
+      "row",
+      sections.flatMap((s) => s.rows.map((r) => r.reply_id)),
+    );
 
   const updateSection = (
     sIdx: number,
@@ -400,7 +437,7 @@ function SendListForm({
           title: "",
           rows: [
             {
-              reply_id: `row_${totalRows + 1}`,
+              reply_id: nextRowId(),
               title: `Option ${totalRows + 1}`,
               next_node_key: "",
             },
@@ -437,7 +474,7 @@ function SendListForm({
               rows: [
                 ...s.rows,
                 {
-                  reply_id: `row_${totalRows + 1}`,
+                  reply_id: nextRowId(),
                   title: `Option ${totalRows + 1}`,
                   next_node_key: "",
                 },
@@ -456,7 +493,7 @@ function SendListForm({
   return (
     <>
       <TextRow
-        label="Body text"
+        label={t("bodyText")}
         value={cfg.text ?? ""}
         onChange={(v) => onUpdateConfig({ text: v })}
         rows={3}
@@ -507,13 +544,13 @@ function SendListForm({
             {section.rows.map((row, rIdx) => (
               <div
                 key={rIdx}
-                className={cn(
-                  "mb-2 grid grid-cols-1 gap-2",
-                  showAdvanced
-                    ? "md:grid-cols-[1fr_2fr_2fr_auto]"
-                    : "md:grid-cols-[2fr_2fr_auto]",
-                )}
+                className="mb-3 flex flex-col gap-2 border-t border-border pt-3"
               >
+                <OptionHeader
+                  title={t("optionNumber", { count: rIdx + 1 })}
+                  removeLabel={t("removeOption")}
+                  onRemove={() => removeRow(sIdx, rIdx)}
+                />
                 {showAdvanced && (
                   <Input
                     value={row.reply_id}
@@ -538,6 +575,9 @@ function SendListForm({
                   className="bg-muted"
                   maxLength={24}
                 />
+                <span className="text-xs text-muted-foreground">
+                  {t("whenTapped")}
+                </span>
                 <NodeKeySelect
                   value={row.next_node_key || null}
                   nodes={allNodes}
@@ -547,14 +587,6 @@ function SendListForm({
                   }
                   placeholder={t("nextNodePlaceholder")}
                 />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => removeRow(sIdx, rIdx)}
-                  className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
               </div>
             ))}
             {totalRows < 10 && (
@@ -633,8 +665,14 @@ function ConditionForm({
               onUpdateConfig({ subject: v as ConditionCfg["subject"] })
             }
           >
-            <SelectTrigger className="bg-muted">
-              <SelectValue />
+            <SelectTrigger className="w-full bg-muted">
+              <SelectValue>
+                {subject === "var"
+                  ? t("capturedVariable")
+                  : subject === "tag"
+                    ? t("contactHasTag")
+                    : t("contactField")}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="var">{t("capturedVariable")}</SelectItem>
@@ -656,13 +694,16 @@ function ConditionForm({
               value={cfg.subject_key ?? ""}
               onValueChange={(v) => onUpdateConfig({ subject_key: v })}
             >
-              <SelectTrigger className="bg-muted">
-                <SelectValue placeholder="Pick a tag…" />
+              <SelectTrigger className="w-full bg-muted">
+                <SelectValue>
+                  {tags.find((x) => x.id === cfg.subject_key)?.name ??
+                    t("pickTag")}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {tags.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>
-                    {t.name}
+                {tags.map((tag) => (
+                  <SelectItem key={tag.id} value={tag.id}>
+                    {tag.name}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -672,8 +713,8 @@ function ConditionForm({
               value={cfg.subject_key ?? ""}
               onValueChange={(v) => onUpdateConfig({ subject_key: v })}
             >
-              <SelectTrigger className="bg-muted">
-                <SelectValue placeholder={t("pickField")} />
+              <SelectTrigger className="w-full bg-muted">
+                <SelectValue>{cfg.subject_key || t("pickField")}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="name">name</SelectItem>
@@ -709,8 +750,17 @@ function ConditionForm({
               onUpdateConfig({ operator: v as ConditionCfg["operator"] })
             }
           >
-            <SelectTrigger className="bg-muted">
-              <SelectValue />
+            <SelectTrigger className="w-full bg-muted">
+              <SelectValue>
+                {
+                  {
+                    present: t("isPresent"),
+                    absent: t("isAbsent"),
+                    equals: t("equals"),
+                    contains: t("contains"),
+                  }[operator]
+                }
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="present">{t("isPresent")}</SelectItem>
@@ -788,8 +838,10 @@ function SetTagForm({
               onUpdateConfig({ mode: v as SetTagCfg["mode"] })
             }
           >
-            <SelectTrigger className="bg-muted">
-              <SelectValue />
+            <SelectTrigger className="w-full bg-muted">
+              <SelectValue>
+                {t(cfg.mode === "remove" ? "removeTag" : "addTag")}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="add">{t("addTag")}</SelectItem>
@@ -804,13 +856,15 @@ function SetTagForm({
               value={cfg.tag_id ?? ""}
               onValueChange={(v) => onUpdateConfig({ tag_id: v })}
             >
-              <SelectTrigger className="bg-muted">
-                <SelectValue placeholder="Pick a tag…" />
+              <SelectTrigger className="w-full bg-muted">
+                <SelectValue>
+                  {tags.find((x) => x.id === cfg.tag_id)?.name ?? t("pickTag")}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {tags.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>
-                    {t.name}
+                {tags.map((tag) => (
+                  <SelectItem key={tag.id} value={tag.id}>
+                    {tag.name}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -960,8 +1014,16 @@ function SendMediaForm({
             });
           }}
         >
-          <SelectTrigger className="bg-muted">
-            <SelectValue />
+          <SelectTrigger className="w-full bg-muted">
+            <SelectValue>
+              {
+                {
+                  image: t("imageLabel"),
+                  video: t("videoLabel"),
+                  document: t("documentLabel"),
+                }[mediaType]
+              }
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="image">{t("imageLabel")}</SelectItem>

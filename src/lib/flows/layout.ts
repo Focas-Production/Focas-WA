@@ -129,3 +129,45 @@ export function autoLayout(
   }
   return positions;
 }
+
+/**
+ * Dagre minimises crossings but is free to stack a step's branches
+ * bottom-to-top, which reads backwards next to buttons listed top-to-
+ * bottom. If most sibling branches came out upside down, mirror the
+ * whole layout vertically (a mirror can't introduce new crossings).
+ *
+ * For "LR" layouts. `edges` must list each source's branches in order.
+ */
+export function matchBranchOrder(
+  positions: Map<string, LayoutPosition>,
+  nodes: LayoutNode[],
+  edges: LayoutEdge[],
+): Map<string, LayoutPosition> {
+  const height = new Map(
+    nodes.map((n) => [n.id, n.height ?? DEFAULTS.defaultHeight]),
+  );
+  const centerY = (id: string) =>
+    (positions.get(id)?.y ?? 0) + (height.get(id) ?? 0) / 2;
+
+  let inOrder = 0;
+  let reversed = 0;
+  edges.forEach((a, i) => {
+    for (const b of edges.slice(i + 1)) {
+      if (a.source !== b.source) continue;
+      const delta = centerY(b.target) - centerY(a.target);
+      if (delta > 0) inOrder += 1;
+      else if (delta < 0) reversed += 1;
+    }
+  });
+  if (reversed <= inOrder) return positions;
+
+  const bottom = Math.max(
+    ...[...positions].map(([id, p]) => p.y + (height.get(id) ?? 0)),
+  );
+  return new Map(
+    [...positions].map(([id, p]) => [
+      id,
+      { x: p.x, y: bottom - p.y - (height.get(id) ?? 0) },
+    ]),
+  );
+}

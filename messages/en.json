@@ -1191,7 +1191,7 @@
       "createTitle": "Create a new flow",
       "createDesc": "Start from a template or build from scratch.",
       "startTemplate": "Start from a template",
-      "nodeCount": "{count} {count, plural, =1 {node} other {nodes}}",
+      "nodeCount": "{count} {count, plural, =1 {step} other {steps}}",
       "startBlank": "Or start blank",
       "placeholderName": "e.g. Welcome menu",
       "cancel": "Cancel",
@@ -1229,75 +1229,75 @@
       "statusFailed": "Failed"
     },
     "builder": {
-      "triggerTitle": "Trigger",
-      "whenLabel": "When…",
+      "triggerTitle": "What starts this flow?",
+      "whenLabel": "Start when…",
       "triggerKeywordTitle": "A message contains a keyword",
-      "triggerFirstInboundTitle": "Customer's first ever inbound message",
-      "triggerManualTitle": "Manual only (no auto-trigger)",
-      "keywordsLabel": "Keywords (comma-separated)",
+      "triggerFirstInboundTitle": "A customer messages you for the first time",
+      "triggerManualTitle": "Never automatically (manual only)",
+      "keywordsLabel": "Keywords (separate with commas)",
       "keywordsPlaceholder": "support, help, hi",
-      "entryNodeTitle": "Entry node:",
-      "entryNodePlaceholder": "Pick the first node…",
-      "nodesTitle": "Nodes ({count})",
-      "nodesEmpty": "Add a <strong>Start</strong> node, then a <strong>Send buttons</strong> node, then a <strong>Handoff</strong> — that's the welcome-menu shape from the brief.",
-      "addNode": "Add node",
-      "setAsEntry": "Set as entry",
-      "removeNode": "Remove node",
+      "entryNodeTitle": "First step:",
+      "entryNodePlaceholder": "Pick the first step…",
+      "nodesTitle": "Steps ({count})",
+      "nodesEmpty": "Add a <strong>Start</strong> step, then a <strong>Send buttons</strong> step, then a <strong>Hand over to agent</strong> step to build a simple welcome menu.",
+      "addNode": "Add step",
+      "setAsEntry": "Make this the first step",
+      "removeNode": "Delete step",
       "showAdvanced": "Show advanced",
       "hideAdvanced": "Hide advanced",
-      "nodeKeyLabel": "Node key (internal identifier — keep stable for analytics)",
+      "nodeKeyLabel": "Internal step ID (used in run logs — usually leave as is)",
       "replyIdsHint": "Reply IDs for each option are shown inline above. They're returned by WhatsApp when a customer taps; you usually don't need to touch them.",
-      "badgeEntry": "Entry",
-      "noNodesYet": "No nodes yet.",
-      "deleteNode": "Delete node",
-      "canvasView": "Canvas",
+      "badgeEntry": "First step",
+      "noNodesYet": "No steps yet.",
+      "deleteNode": "Delete step",
+      "canvasView": "Diagram",
       "listView": "List",
-      "noNodeSelected": "No node selected",
-      "noNodeDesc": "Select a node on the canvas to edit its configuration.",
+      "noNodeSelected": "No step selected",
+      "noNodeDesc": "Select a step to edit it.",
       "form": {
-        "advancesTo": "Advances to",
-        "textToCustomer": "Text sent to the customer",
-        "promptToCustomer": "Prompt sent to the customer",
-        "varKeyLabel": "Variable key (stored in flow_runs.vars; alphanumeric + underscore)",
+        "advancesTo": "Then go to",
+        "textToCustomer": "Message to the customer",
+        "promptToCustomer": "Question to ask the customer",
+        "varKeyLabel": "Save the answer as (letters, numbers, underscore)",
         "varKeyPlaceholder": "e.g. name, email, company",
-        "varKeyHelp": "Interpolate in downstream prompts and handoff notes with",
-        "advanceAfterCapture": "After capturing, advance to",
-        "internalNote": "Internal note (for the agent picking up)",
-        "endNodeHelp": "Terminal node. When the runner reaches this node the run is marked complete. No config needed.",
-        "bodyText": "Body text",
-        "footerText": "Footer (optional, 60 chars)",
-        "buttonsHelp": "Buttons (1–3) — each one routes to a different next node",
-        "optionTitlePlaceholder": "Visible title (≤20 chars)",
-        "nextNodePlaceholder": "Next node…",
+        "varKeyHelp": "Use it in later messages and notes by typing",
+        "advanceAfterCapture": "After they answer, go to",
+        "internalNote": "Note for the agent (customers don't see this)",
+        "endNodeHelp": "The conversation ends here. Nothing to set up.",
+        "bodyText": "Message to the customer",
+        "footerText": "Small text below the message (optional, max 60 characters)",
+        "buttonsHelp": "Buttons the customer can tap (up to 3)",
+        "optionTitlePlaceholder": "Button text (max 20 characters)",
+        "nextNodePlaceholder": "Choose the next step…",
         "addButton": "Add button",
-        "buttonLabel": "Tap-to-expand button label (≤20 chars)",
-        "rowsHelp": "Rows (1–10 total across all sections)",
+        "buttonLabel": "Text on the button that opens the list (max 20)",
+        "rowsHelp": "Options in the list (up to 10)",
         "sectionTitlePlaceholder": "Section {count} title (optional)",
-        "rowTitlePlaceholder": "Row title (≤24)",
-        "addRow": "Add row",
+        "rowTitlePlaceholder": "Option text (max 24 characters)",
+        "addRow": "Add option",
         "addSection": "Add section",
-        "ifLabel": "If",
-        "capturedVariable": "Captured variable",
+        "ifLabel": "Check",
+        "capturedVariable": "A saved answer",
         "contactHasTag": "Contact has tag",
-        "contactField": "Contact field",
-        "varName": "var name",
+        "contactField": "Contact detail",
+        "varName": "Answer name",
         "tagLabel": "Tag",
-        "fieldLabel": "Field",
+        "fieldLabel": "Detail",
         "pickTag": "Pick a tag…",
         "pickField": "Pick a field…",
-        "operatorLabel": "Operator",
-        "isPresent": "is present",
-        "isAbsent": "is absent",
-        "equals": "equals",
+        "operatorLabel": "Condition",
+        "isPresent": "has any value",
+        "isAbsent": "is empty",
+        "equals": "is exactly",
         "contains": "contains",
         "valueLabel": "Value",
-        "ifTrueAdvance": "If true → advance to",
-        "ifFalseAdvance": "If false → advance to",
+        "ifTrueAdvance": "If yes, go to",
+        "ifFalseAdvance": "If no, go to",
         "actionLabel": "Action",
         "addTag": "Add tag",
         "removeTag": "Remove tag",
-        "tagUuidPlaceholder": "Tag UUID",
-        "thenAdvanceTo": "Then advance to",
+        "tagUuidPlaceholder": "Tag ID",
+        "thenAdvanceTo": "Then go to",
         "mediaTypeLabel": "Media type",
         "imageLabel": "Image (PNG, JPEG, WebP)",
         "videoLabel": "Video (MP4, 3GP)",
@@ -1309,62 +1309,80 @@
         "captionLabel": "Caption (optional, shown under the media)",
         "filenameLabel": "Filename shown to the customer (documents only)",
         "filenamePlaceholder": "invoice.pdf",
-        "advanceAfterSending": "After sending, advance to",
-        "pickNextNode": "Pick a next node…",
-        "none": "— None —"
+        "advanceAfterSending": "After sending, go to",
+        "pickNextNode": "Choose the next step…",
+        "none": "— Not connected —",
+        "buttonNumber": "Button {count}",
+        "optionNumber": "Option {count}",
+        "whenTapped": "When tapped, go to",
+        "removeOption": "Remove"
       },
       "categories": {
-        "messaging": "Messaging",
-        "logic": "Logic & data",
-        "flow": "Flow control"
+        "messaging": "Send something",
+        "logic": "Ask, check or tag",
+        "flow": "Start or finish"
       },
       "nodes": {
         "start": {
           "label": "Start",
-          "blurb": "Entry point of the flow"
+          "blurb": "What starts this flow"
         },
         "send_message": {
           "label": "Send message",
-          "blurb": "Sends a WhatsApp text message"
+          "blurb": "Sends a text message"
         },
         "send_buttons": {
           "label": "Send buttons",
-          "blurb": "Sends quick-reply buttons"
+          "blurb": "Message with up to 3 buttons to tap"
         },
         "send_list": {
           "label": "Send list",
-          "blurb": "Sends a tappable list of options"
+          "blurb": "Message with a menu of up to 10 options"
         },
         "send_media": {
           "label": "Send media",
           "blurb": "Sends an image, video, or document"
         },
         "collect_input": {
-          "label": "Collect input",
-          "blurb": "Asks a question, saves the reply"
+          "label": "Ask a question",
+          "blurb": "Asks the customer and saves the answer"
         },
         "condition": {
-          "label": "If / else",
-          "blurb": "Branches on a rule"
+          "label": "Yes / No check",
+          "blurb": "Goes one way or the other based on a rule"
         },
         "set_tag": {
           "label": "Tag contact",
           "blurb": "Adds or removes a contact tag"
         },
         "handoff": {
-          "label": "Handoff to agent",
-          "blurb": "Hands the conversation to a human"
+          "label": "Hand over to agent",
+          "blurb": "Passes the chat to your team"
         },
         "end": {
           "label": "End",
-          "blurb": "Ends the flow"
+          "blurb": "The conversation ends here"
         }
-      }
+      },
+      "canvasHint": "Read from left to right. Click a step to edit it, or press + to add what happens next.",
+      "listHint": "Steps in the order customers see them. Click a step to edit it.",
+      "tidyUp": "Tidy up",
+      "done": "Done",
+      "needsAttention": "This step needs attention",
+      "fillInStep": "Click to fill in this step",
+      "addNextStepFor": "Add a step after “{name}”",
+      "branchYes": "Yes",
+      "branchNo": "No",
+      "agentNote": "Note for agent: {note}",
+      "startsOnKeyword": "When a customer sends {keywords}",
+      "startsOnFirstMessage": "When a customer messages you for the first time",
+      "startsManually": "Only when started manually",
+      "startsNoKeyword": "Click to choose the keywords that start this flow"
     },
     "validation": {
-      "noIssues": "No issues. Ready to activate.",
-      "summary": "{errorCount} {errorCount, plural, =1 {error} other {errors}}, {warningCount} {warningCount, plural, =1 {warning} other {warnings}}",
-      "jumpToNode": "Jump to node {key}"
+      "noIssues": "Everything looks good. Ready to activate.",
+      "summary": "{errorCount, plural, =0 {Ready to activate} =1 {1 thing to fix before you can activate} other {# things to fix before you can activate}}{warningCount, plural, =0 {} =1 { · 1 suggestion} other { · # suggestions}}",
+      "jumpToNode": "Show this step"
     },
     "editorState": {
       "saved": "Saved.",

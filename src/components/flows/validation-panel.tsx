@@ -12,28 +12,28 @@
  * Both views read the same flashKey so the panel doesn't need
  * per-view plumbing.
  *
- * Trigger-scoped issues are NOT clickable from canvas — trigger
- * config is a list-only panel (it's a flat form, not a graph
- * concept). User can switch to List to address them.
+ * Trigger-scoped issues jump to the Start step, whose card shows the
+ * trigger and whose side panel edits it.
  */
 
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import type { ValidationIssue } from "@/lib/flows/validate";
-import { useFlowEditor } from "./flow-editor-state";
+import { useFlowEditor, useStepLabel } from "./flow-editor-state";
 
 export function ValidationPanel() {
-  const { issues, requestFlash } = useFlowEditor();
+  const { state, issues, requestFlash } = useFlowEditor();
+  const startKey = state.nodes.find((n) => n.node_type === "start")?.node_key;
   const t = useTranslations("Flows.validation");
 
   if (issues.length === 0) {
-    // Slate-950 base + emerald accents so the panel stays readable when
+    // Opaque background + emerald accents so the panel stays readable when
     // sticky-positioned over scrolled-behind node cards (a translucent
     // bg-emerald-500/10 would bleed through ugly).
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-emerald-600/50 bg-background p-3 text-sm font-medium text-emerald-300">
-        <CircleCheck className="h-4 w-4 shrink-0" />
+      <div className="flex items-center gap-2 rounded-lg border border-emerald-600/50 bg-background p-3 text-sm font-medium text-foreground">
+        <CircleCheck className="h-4 w-4 shrink-0 text-emerald-500" />
         {t("noIssues")}
       </div>
     );
@@ -55,9 +55,14 @@ export function ValidationPanel() {
         )}
         {t("summary", { errorCount: errors.length, warningCount: warnings.length })}
       </div>
-      <div className="flex flex-col gap-1">
+      <div className="flex max-h-32 flex-col gap-1 overflow-y-auto">
         {issues.map((i, ix) => (
-          <IssueLine key={ix} issue={i} onJump={requestFlash} t={t} />
+          <IssueLine
+            key={ix}
+            issue={i}
+            jumpKey={i.node_key ?? (i.scope === "trigger" ? startKey : undefined)}
+            onJump={requestFlash}
+          />
         ))}
       </div>
     </div>
@@ -66,62 +71,53 @@ export function ValidationPanel() {
 
 /**
  * Exported so the per-node card (list view) and the trigger panel
- * can render the same "icon + node key chip + message" formatting
+ * can render the same "icon + step name + message" formatting
  * for their own per-row issue lists without re-implementing the
  * tone / icon / accessibility logic.
  */
 export function IssueLine({
   issue,
+  jumpKey,
   onJump,
-  t,
 }: {
   issue: ValidationIssue;
+  /** Step to take the user to when the line is clicked. */
+  jumpKey?: string;
   onJump?: (key: string) => void;
-  t?: ReturnType<typeof useTranslations>;
 }) {
-  const tone =
-    issue.severity === "error" ? "text-red-300" : "text-amber-300";
+  const t = useTranslations("Flows.validation");
+  const { state } = useFlowEditor();
+  const stepLabel = useStepLabel();
+  const step = state.nodes.find((n) => n.node_key === issue.node_key);
+  const stepTitle = step && stepLabel(step).title;
   const iconTone =
     issue.severity === "error" ? "text-red-400" : "text-amber-400";
   const body = (
     <>
-      <CircleAlert className={cn("mt-0.5 h-3 w-3 shrink-0", iconTone)} />
+      <CircleAlert className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", iconTone)} />
       <span className="min-w-0 flex-1">
-        {issue.node_key && (
-          <code className="mr-1 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
-            {issue.node_key}
-          </code>
+        {stepTitle && (
+          <span className="mr-1.5 font-semibold">{stepTitle}:</span>
         )}
         {issue.message}
       </span>
     </>
   );
 
-  // Only node-scoped issues can jump; trigger-scoped issues have no
-  // destination (the trigger panel is list-only and already at the
-  // top of that view).
-  if (issue.node_key && onJump) {
+  if (jumpKey && onJump) {
     return (
       <button
         type="button"
-        onClick={() => onJump(issue.node_key!)}
-        className={cn(
-          "flex w-full items-start gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted/60",
-          tone,
-        )}
-        aria-label={t ? t("jumpToNode", { key: issue.node_key! }) : `Jump to node ${issue.node_key}`}
+        onClick={() => onJump(jumpKey)}
+        className="flex w-full items-start gap-2 rounded-md px-2 py-1 text-left text-[13px] text-foreground transition-colors hover:bg-muted/60"
+        title={t("jumpToNode")}
       >
         {body}
       </button>
     );
   }
   return (
-    <div
-      className={cn(
-        "flex items-start gap-2 rounded-md px-2 py-1 text-xs",
-        tone,
-      )}
-    >
+    <div className="flex items-start gap-2 rounded-md px-2 py-1 text-[13px] text-foreground">
       {body}
     </div>
   );

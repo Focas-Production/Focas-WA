@@ -50,9 +50,24 @@ import {
   type ValidationIssue,
 } from "@/lib/flows/validate";
 import { useTranslations } from "next-intl";
-import { unlinkNodeReferences } from "@/lib/flows/edges";
+import {
+  applyEdgeConnection,
+  outgoingSlots,
+  unlinkNodeReferences,
+} from "@/lib/flows/edges";
+import {
+  numberSteps,
+  positionAfter,
+  resolveEntryNodeId,
+} from "@/lib/flows/steps";
 import type { FlowNodeRow, FlowRow } from "@/lib/flows/types";
-import { NODE_META, slugify, type BuilderNode, type NodeType } from "./shared";
+import {
+  NODE_META,
+  slugify,
+  summarizeNode,
+  type BuilderNode,
+  type NodeType,
+} from "./shared";
 
 // ============================================================
 // State shape
@@ -90,11 +105,15 @@ export interface FlowEditorContextValue {
   activating: boolean;
   issues: ValidationIssue[];
   canActivate: boolean;
+  /** Step number shown to the user, per node_key (Start has none). */
+  stepNumbers: Map<string, number>;
 
   // Node mutations. addNode returns the generated key so the caller
   // (a NodeCard "Add" button or canvas "+" button) can scroll to /
   // focus / open the new node.
-  addNode: (type: NodeType) => string;
+  addNode: (type: NodeType, position?: { x: number; y: number }) => string;
+  /** Add a step and wire it to one outgoing slot of an existing step. */
+  addNodeAfter: (sourceKey: string, slotId: string, type: NodeType) => string;
   updateNode: (key: string, patch: Partial<BuilderNode>) => void;
   updateNodeConfig: (key: string, patch: Record<string, unknown>) => void;
   updateNodePosition: (key: string, x: number, y: number) => void;
@@ -240,21 +259,36 @@ export function FlowEditorProvider({
   const router = useRouter();
   const t = useTranslations("Flows.editorState");
 
-  const [state, setStateRaw] = useState<BuilderState>(() => ({
-    name: initialFlow.name,
-    description: initialFlow.description ?? "",
-    trigger_type: initialFlow.trigger_type,
-    trigger_config: initialFlow.trigger_config as Record<string, unknown>,
-    entry_node_id: initialFlow.entry_node_id,
-    status: initialFlow.status,
-    nodes: initialNodes.map((n) => ({
-      node_key: n.node_key,
-      node_type: n.node_type as NodeType,
-      config: n.config as Record<string, unknown>,
-      position_x: n.position_x,
-      position_y: n.position_y,
-    })),
-  }));
+  const [state, setStateRaw] = useState<BuilderState>(() => {
+    // A blank flow opens with its Start step already in place, so the
+    // user's first action is "what happens next?" rather than having to
+    // know that a Start step is required.
+    const nodes: BuilderNode[] =
+      initialNodes.length > 0
+        ? initialNodes.map((n) => ({
+            node_key: n.node_key,
+            node_type: n.node_type as NodeType,
+            config: n.config as Record<string, unknown>,
+            position_x: n.position_x,
+            position_y: n.position_y,
+          }))
+        : [
+            {
+              node_key: "start",
+              node_type: "start",
+              config: defaultConfigFor("start"),
+            },
+          ];
+    return {
+      name: initialFlow.name,
+      description: initialFlow.description ?? "",
+      trigger_type: initialFlow.trigger_type,
+      trigger_config: initialFlow.trigger_config as Record<string, unknown>,
+      entry_node_id: resolveEntryNodeId(initialFlow.entry_node_id, nodes),
+      status: initialFlow.status,
+      nodes,
+    };
+  });
 
   const [saving, setSaving] = useState(false);
   const [activating, setActivating] = useState(false);
@@ -328,6 +362,11 @@ export function FlowEditorProvider({
     [issues],
   );
 
+  const stepNumbers = useMemo(
+    () => numberSteps(state.nodes, state.entry_node_id),
+    [state.nodes, state.entry_node_id],
+  );
+
   // ---- Save (PUT) ----
   const save = useCallback(async () => {
     setSaving(true);
@@ -356,7 +395,7 @@ export function FlowEditorProvider({
     } finally {
       setSaving(false);
     }
-  }, [initialFlow.id, state]);
+  }, [initialFlow.id, state, t]);
 
   // ---- Activate / Pause / Archive ----
   const setStatus = useCallback(
@@ -397,7 +436,7 @@ export function FlowEditorProvider({
         setActivating(false);
       }
     },
-    [canActivate, save, initialFlow.id],
+    [canActivate, save, initialFlow.id, t],
   );
 
   // ---- Delete ----
@@ -472,32 +511,49 @@ export function FlowEditorProvider({
     [],
   );
 
+  // The key is computed from the rendered state, not inside the setState
+  // updater: React may run updaters later, and callers need the real key
+  // straight away to position / open the new step.
   const addNode = useCallback(
-    (type: NodeType): string => {
-      const meta = NODE_META[type];
-      const base = slugify(meta.label, type);
-      let createdKey = base;
-      setState((s) => {
-        const node_key = uniqueNodeKey(base, s.nodes);
-        createdKey = node_key;
-        const next: BuilderNode = {
-          node_key,
-          node_type: type,
-          config: defaultConfigFor(type),
-        };
-        return {
-          ...s,
-          nodes: [...s.nodes, next],
-          // If this is the first node and it's a start, pick it as
-          // the entry automatically. Saves a click.
-          entry_node_id:
-            s.entry_node_id ??
-            (type === "start" ? node_key : s.entry_node_id ?? null),
-        };
-      });
-      return createdKey;
+    (type: NodeType, position?: { x: number; y: number }): string => {
+      const node_key = uniqueNodeKey(
+        slugify(NODE_META[type].label, type),
+        state.nodes,
+      );
+      const next: BuilderNode = {
+        node_key,
+        node_type: type,
+        config: defaultConfigFor(type),
+        ...(position && {
+          position_x: Math.round(position.x),
+          position_y: Math.round(position.y),
+        }),
+      };
+      setState((s) => ({
+        ...s,
+        nodes: [...s.nodes, next],
+        // A Start step is the entry unless one is already chosen.
+        entry_node_id: s.entry_node_id ?? (type === "start" ? node_key : null),
+      }));
+      return node_key;
     },
-    [setState],
+    [setState, state.nodes],
+  );
+
+  const addNodeAfter = useCallback(
+    (sourceKey: string, slotId: string, type: NodeType): string => {
+      const source = state.nodes.find((n) => n.node_key === sourceKey);
+      if (!source) return addNode(type);
+      const slotIndex = outgoingSlots(source).findIndex((o) => o.id === slotId);
+      const key = addNode(
+        type,
+        positionAfter(source, state.nodes, Math.max(0, slotIndex)),
+      );
+      const patch = applyEdgeConnection(source, slotId, key);
+      if (patch) updateNodeConfig(sourceKey, patch);
+      return key;
+    },
+    [addNode, state.nodes, updateNodeConfig],
   );
 
   const removeNode = useCallback(
@@ -528,7 +584,9 @@ export function FlowEditorProvider({
       activating,
       issues,
       canActivate,
+      stepNumbers,
       addNode,
+      addNodeAfter,
       updateNode,
       updateNodeConfig,
       updateNodePosition,
@@ -549,7 +607,9 @@ export function FlowEditorProvider({
       activating,
       issues,
       canActivate,
+      stepNumbers,
       addNode,
+      addNodeAfter,
       updateNode,
       updateNodeConfig,
       updateNodePosition,
@@ -564,4 +624,25 @@ export function FlowEditorProvider({
   );
 
   return <FlowEditorCtx.Provider value={value}>{children}</FlowEditorCtx.Provider>;
+}
+
+/**
+ * How a step is named everywhere in the editor: "2. Ask with buttons",
+ * plus a short preview of its content. Users never see raw node_keys.
+ */
+export function useStepLabel(): (node: BuilderNode) => {
+  title: string;
+  detail: string | null;
+} {
+  const { stepNumbers } = useFlowEditor();
+  const t = useTranslations("Flows.builder");
+  const tSummary = useTranslations("Flows.summary");
+  return (node) => {
+    const number = stepNumbers.get(node.node_key);
+    const label = t(`nodes.${node.node_type}.label`);
+    return {
+      title: number ? `${number}. ${label}` : label,
+      detail: summarizeNode(node, tSummary),
+    };
+  };
 }

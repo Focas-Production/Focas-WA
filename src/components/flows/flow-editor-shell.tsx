@@ -7,8 +7,7 @@
  * content area (toolbar → mode row → stage → validation bar), matching
  * the Flow Builder design handoff:
  *   - A segmented Canvas / List control on the left of the mode row.
- *   - A node-type legend on the right so the canvas's per-type colors
- *     are decodable at a glance.
+ *   - A one-line "how to use this" hint next to it.
  *   - The active view is mounted inside a rounded "stage" that owns its
  *     own scroll/overflow, so the canvas can fill available height and
  *     the list scrolls internally.
@@ -32,7 +31,6 @@ import { FlowCanvas } from "./flow-canvas";
 import { FlowEditorProvider } from "./flow-editor-state";
 import { EditorHeader } from "./header";
 import { ValidationPanel } from "./validation-panel";
-import { NODE_META, nodeColors, type NodeType } from "./shared";
 import { cn } from "@/lib/utils";
 import type { FlowRow, FlowNodeRow } from "@/lib/flows/types";
 import { useTranslations } from "next-intl";
@@ -48,11 +46,6 @@ const MOBILE_BREAKPOINT = "(max-width: 767px)";
 type View = "canvas" | "list";
 
 const STORAGE_KEY = "wacrm.flowEditor.view";
-
-// Legend covers every node type, derived from NODE_META so a new type
-// can't silently go undocumented. NODE_META's key order already reads
-// the way a flow flows: start → talk → capture → branch → mutate → end.
-const LEGEND_TYPES = Object.keys(NODE_META) as NodeType[];
 
 interface Props {
   initialFlow: FlowRow;
@@ -98,10 +91,10 @@ export function FlowEditorShell({ initialFlow, initialNodes }: Props) {
       <div className="flex h-full min-h-0 flex-col">
         <EditorHeader />
 
-        {/* ---- mode row: view toggle + node-type legend ----
+        {/* ---- mode row: view toggle + usage hint ----
             Omitted entirely on mobile (canvas is unavailable there and
-            the legend is lg-only), so there's no empty band above the
-            stage on small screens. */}
+            the hint is about the toggle's views), so there's no empty
+            band above the stage on small screens. */}
         {!isMobile && (
           <div className="flex items-center gap-4 px-6 py-3.5">
             <div
@@ -122,20 +115,9 @@ export function FlowEditorShell({ initialFlow, initialNodes }: Props) {
                 label={t("listView")}
               />
             </div>
-            <div className="ml-auto hidden flex-wrap items-center gap-x-3.5 gap-y-1.5 lg:flex">
-              {LEGEND_TYPES.map((t_type) => (
-                <span
-                  key={t_type}
-                  className="inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground"
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ background: nodeColors(t_type).solid }}
-                  />
-                  {t(`nodes.${t_type}.label`)}
-                </span>
-              ))}
-            </div>
+            <p className="text-[13px] text-muted-foreground">
+              {t(effectiveView === "canvas" ? "canvasHint" : "listHint")}
+            </p>
           </div>
         )}
 

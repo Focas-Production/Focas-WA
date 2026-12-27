@@ -4,8 +4,8 @@
  * Reusable field components shared across every per-node form.
  *
  * `NodeKeySelect` — picks a node from the flow's node list, rendered
- * with the source node's icon so the dropdown reads as
- * "destination = ◇ menu" rather than an opaque slug.
+ * by step number, name and content preview ("2. Send buttons — Hi…")
+ * rather than its internal key.
  *
  * `NextNodeRow` — wraps NodeKeySelect with a label; the most common
  * per-node form row ("after this node, advance to…").
@@ -29,7 +29,8 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
-import { NODE_META, type BuilderNode } from "../shared";
+import { useStepLabel } from "../flow-editor-state";
+import { NodeIconChip, type BuilderNode } from "../shared";
 
 export function TextRow({
   label,
@@ -76,6 +77,7 @@ export function NextNodeRow({
   onChange: (v: string) => void;
   label: string;
 }) {
+  const t = useTranslations("Flows.builder.form");
   return (
     <div>
       <label className="mb-1 block text-xs text-muted-foreground">{label}</label>
@@ -84,7 +86,7 @@ export function NextNodeRow({
         nodes={allNodes}
         excludeKey={currentKey}
         onChange={(v) => onChange(v ?? "")}
-        placeholder={useTranslations("Flows.builder.form")("pickNextNode")}
+        placeholder={t("pickNextNode")}
       />
     </div>
   );
@@ -106,30 +108,48 @@ export function NodeKeySelect({
   className?: string;
 }) {
   const t = useTranslations("Flows.builder.form");
-  const options = nodes.filter((n) => n.node_key !== excludeKey);
+  const stepLabel = useStepLabel();
+  // Nothing can lead back into Start, so it's never a destination.
+  const options = nodes.filter(
+    (n) => n.node_key !== excludeKey && n.node_type !== "start",
+  );
+  const selected = nodes.find((n) => n.node_key === value);
+  const renderStep = (n: BuilderNode) => {
+    const { title, detail } = stepLabel(n);
+    return (
+      <span className="flex min-w-0 items-center gap-2">
+        <NodeIconChip type={n.node_type} size={20} iconSize={12} />
+        <span className="shrink-0">{title}</span>
+        {detail && (
+          <span className="max-w-48 truncate text-xs text-muted-foreground">
+            {detail}
+          </span>
+        )}
+      </span>
+    );
+  };
   return (
     <Select
       value={value ?? "__none__"}
       onValueChange={(v) => onChange(v === "__none__" ? null : v)}
     >
-      <SelectTrigger className={cn("bg-muted", className)}>
-        <SelectValue placeholder={placeholder ?? "—"} />
+      <SelectTrigger className={cn("w-full min-w-0 bg-muted", className)}>
+        {/* Rendered explicitly: SelectValue would show the raw key. */}
+        <SelectValue className="min-w-0 overflow-hidden">
+          {selected ? (
+            renderStep(selected)
+          ) : (
+            <span className="text-muted-foreground">{placeholder ?? "—"}</span>
+          )}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="__none__">{t("none")}</SelectItem>
-        {options.map((n) => {
-          const Icon = NODE_META[n.node_type].icon;
-          return (
-            <SelectItem key={n.node_key} value={n.node_key}>
-              <span className="inline-flex items-center gap-1.5">
-                <Icon
-                  className={cn("h-3 w-3", NODE_META[n.node_type].color)}
-                />
-                {n.node_key}
-              </span>
-            </SelectItem>
-          );
-        })}
+        {options.map((n) => (
+          <SelectItem key={n.node_key} value={n.node_key}>
+            {renderStep(n)}
+          </SelectItem>
+        ))}
       </SelectContent>
     </Select>
   );
