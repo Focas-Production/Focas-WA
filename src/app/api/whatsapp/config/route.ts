@@ -7,6 +7,7 @@ import {
   verifyPhoneNumber,
 } from '@/lib/whatsapp/meta-api'
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
+import { saveCoexistenceFlag } from '@/lib/calls/eligibility'
 
 /**
  * Resolve the caller's account_id from their profile. Inlined here
@@ -411,6 +412,12 @@ export async function POST(request: Request) {
         )
       }
     }
+
+    await saveCoexistenceFlag(supabaseAdmin(), {
+      accountId,
+      coexistence,
+      numberChanged: existing?.phone_number_id !== phone_number_id,
+    })
 
     if (registrationError) {
       // Save succeeded but the number isn't actually live. Return

@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { format } from "date-fns";
 import { useTranslations } from "next-intl";
+import { ContactCalls } from "@/components/calls/contact-calls";
 import { ChannelGlyph } from "./channel-icon";
 
 interface ContactSidebarProps {
@@ -275,6 +276,8 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
               )}
             </div>
           </div>
+
+          <ContactCalls contactId={contact.id} />
 
           {/* Divider */}
           <div className="my-4 border-t border-border" />

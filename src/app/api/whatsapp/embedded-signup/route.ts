@@ -7,6 +7,7 @@ import {
   registerPhoneNumber,
 } from '@/lib/whatsapp/meta-api'
 import { encrypt } from '@/lib/whatsapp/encryption'
+import { saveCoexistenceFlag } from '@/lib/calls/eligibility'
 import { requestCoexistenceSync } from '@/lib/whatsapp/coexistence-sync'
 
 /**
@@ -266,7 +267,7 @@ export async function POST(request: Request) {
 
     const { data: existing } = await supabase
       .from('whatsapp_config')
-      .select('id')
+      .select('id, phone_number_id')
       .eq('account_id', accountId)
       .maybeSingle()
 
@@ -294,6 +295,12 @@ export async function POST(request: Request) {
         )
       }
     }
+
+    await saveCoexistenceFlag(supabaseAdmin(), {
+      accountId,
+      coexistence,
+      numberChanged: existing?.phone_number_id !== phoneNumberId,
+    })
 
     // 6. Coexistence only: ask Meta to replay the phone app's contacts
     // and chat history to the webhook. Meta never sends them unprompted

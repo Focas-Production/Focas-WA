@@ -42,7 +42,8 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Profile",
     "menuSettings": "Settings",
-    "menuSignOut": "Sign out"
+    "menuSignOut": "Sign out",
+    "calls": "Calls"
   },
   "Header": {
     "dashboard": "Dashboard",
@@ -60,7 +61,8 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Profile",
     "menuSettings": "Settings",
-    "menuSignOut": "Sign out"
+    "menuSignOut": "Sign out",
+    "calls": "Calls"
   },
   "ModeToggle": {
     "switchMode": "Switch to {mode} mode"
@@ -1767,7 +1769,8 @@
       "webhooks": "Webhooks",
       "shopify": "Shopify",
       "wallet": "Wallet",
-      "products": "Catalog products"
+      "products": "Catalog products",
+      "calling": "Calling"
     },
     "groups": {
       "account": "Account",
@@ -2285,6 +2288,28 @@
       "setupStep4": "Request Advanced Access for pages_messaging and instagram_manage_messages (App Review) before going live with customers.",
       "windowNote": "Meta allows replies within 24 hours of the customer's last message (up to 7 days for apps approved for the Human Agent tag). Templates are WhatsApp-only.",
       "httpsRequired": "Facebook Login needs HTTPS. Run `npm run dev:https` and open https://localhost:3000 (or use an ngrok/cloudflared tunnel), and add the domain under App Domains in your Meta app. Or use the Page access token option below."
+    },
+    "calling": {
+      "title": "Calling",
+      "description": "Call customers and answer their WhatsApp calls in this dashboard.",
+      "incoming": "WhatsApp calling",
+      "incomingHint": "Shows the call button to customers, rings every agent who has the dashboard open, and adds a call button to chats.",
+      "beforeTitle": "Before you turn this on",
+      "before1": "Your messaging limit must be at least 2,000 customers per 24 hours (Meta test numbers are exempt).",
+      "before2": "In the Meta App Dashboard, subscribe to the \"calls\" webhook field under WhatsApp → Configuration.",
+      "before3": "Keep the dashboard open on at least one computer with a microphone. Unanswered calls are listed as missed.",
+      "turnedOn": "Calling is on",
+      "turnedOff": "Calling is off",
+      "saveFailed": "Could not update calling",
+      "before4": "Calls from customers are free. Meta bills the calls you make by duration, on your Meta payment method and not the CRM wallet.",
+      "templateTitle": "Call permission template",
+      "templateHint": "Customers must allow calls before you can ring them. When their last message is over 24 hours old, WhatsApp only accepts this approved template.",
+      "templateCreate": "Submit to Meta for approval",
+      "templateRefresh": "Check status",
+      "templateApproved": "Approved and ready to use",
+      "templatePending": "Waiting for Meta's approval",
+      "templateProblem": "Not usable (Meta status: {status}). Check it in WhatsApp Manager.",
+      "templateFailed": "Could not load the template"
     }
   },
   "WalletBanner": {
@@ -2544,6 +2569,57 @@
       "openPost": "Open post",
       "openChat": "Open conversation",
       "loadMore": "Load more"
+    }
+  },
+  "Calls": {
+    "title": "Calls",
+    "pageDesc": "The latest {count} WhatsApp calls with customers.",
+    "empty": "No calls yet",
+    "incoming": "Incoming WhatsApp call",
+    "ongoing": "Ongoing call",
+    "unknownCaller": "Unknown caller",
+    "answer": "Answer",
+    "decline": "Decline",
+    "hide": "Hide for me (keeps ringing for the team)",
+    "connecting": "Connecting…",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "hangUp": "Hang up",
+    "micDenied": "Microphone access is blocked. Allow it in your browser, then answer again.",
+    "connectionLost": "The call connection was lost.",
+    "actionFailed": "Something went wrong with the call.",
+    "status": {
+      "ringing": "Ringing",
+      "connecting": "Connecting",
+      "in_progress": "In progress",
+      "completed": "Answered",
+      "missed": "Missed",
+      "rejected": "Declined",
+      "failed": "Failed",
+      "dialing": "Calling",
+      "no_answer": "No answer",
+      "cancelled": "Cancelled"
+    },
+    "call": "Call on WhatsApp",
+    "dialing": "Calling…",
+    "ringing": "Ringing…",
+    "alreadyInCall": "You're already in a call.",
+    "noAnswer": "No answer",
+    "customerDeclined": "The customer declined the call",
+    "outgoing": "Outgoing",
+    "incomingShort": "Incoming",
+    "permission": {
+      "title": "Ask {name} to allow calls",
+      "intro": "WhatsApp only lets you call customers who have allowed it. Send a request, and once they accept you can call for 7 days, or any time if they choose always.",
+      "message": "Message",
+      "defaultMessage": "We'd like to call you on WhatsApp to help with your enquiry. Please tap below to allow calls.",
+      "viaTemplate": "Their last message is over 24 hours old, so your approved request template will be sent. It's charged to the wallet like any template.",
+      "unavailable": "Their last message is over 24 hours old, so an approved request template is needed. An admin can set it up in Settings → Calling. You can also wait until the customer messages or calls you.",
+      "limit": "The request limit is reached. WhatsApp allows 1 request per day and 2 per week for each customer.",
+      "callLimit": "This customer has allowed calls, but the WhatsApp call limit for the last 24 hours is reached.",
+      "send": "Send request",
+      "sent": "Request sent. You can call once the customer allows it.",
+      "close": "Close"
     }
   }
 }

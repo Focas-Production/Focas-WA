@@ -128,6 +128,8 @@ export const RATE_LIMITS = {
    *  to allow generously — the route is a single Meta call and returns
    *  200 even when it soft-skips. */
   typing: { limit: 30, windowMs: 60_000 },
+  /** Outgoing WhatsApp calls and call-permission requests, per user. */
+  call: { limit: 15, windowMs: 60_000 },
   /** Reaction add/swap/remove. More permissive than send — users
    *  fidget with reactions and a single "swap" is actually two calls
    *  (remove + add) under the hood. */

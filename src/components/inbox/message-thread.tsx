@@ -39,6 +39,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { CallButton } from "@/components/calls/call-button";
 import { MessageBubble } from "./message-bubble";
 import { MessageActions } from "./message-actions";
 import {
@@ -1005,6 +1006,12 @@ export function MessageThread({
         </div>
 
         <div className="flex items-center gap-2">
+          {/* WhatsApp call — renders nothing unless calling is on for this
+              account, so coexistence numbers never see it. */}
+          {!isSocial && contact?.phone && (
+            <CallButton contact={{ id: contact.id, name: displayName }} />
+          )}
+
           {/* Contact-panel toggle — desktop only. The contact sidebar
               eats a chunk of horizontal width that crowds the thread on
               smaller laptops; this lets agents reclaim it when they just

@@ -117,6 +117,7 @@ const PROTECTED_PATHS = [
   "/broadcasts",
   "/automations",
   "/settings",
+  "/calls",
 ];
 
 /**

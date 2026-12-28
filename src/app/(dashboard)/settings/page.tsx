@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useMemo, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
@@ -11,6 +11,8 @@ import { SettingsOverview } from '@/components/settings/settings-overview';
 import { ProfileForm } from '@/components/settings/profile-form';
 import { SecurityPanel } from '@/components/settings/security-panel';
 import { AppearancePanel } from '@/components/settings/appearance-panel';
+import { useCalling } from '@/components/calls/call-provider';
+import { CallingSettings } from '@/components/settings/calling-settings';
 import { WhatsAppConfig } from '@/components/settings/whatsapp-config';
 import { SocialChannelsSettings } from '@/components/settings/social-channels-settings';
 import { TemplateManager } from '@/components/settings/template-manager';
@@ -55,7 +57,20 @@ function SettingsPageInner() {
   // section — deep-linkable, and it keeps the existing links in the
   // app sidebar/header working. Legacy tab values (tags, custom-fields)
   // resolve onto their new home; unknown/empty → the Overview landing.
-  const section = resolveSection(searchParams.get('tab'));
+  const requested = resolveSection(searchParams.get('tab'));
+
+  // Calling only exists for numbers that aren't in coexistence mode.
+  const { available: callingAvailable, refresh: refreshCalling } = useCalling();
+  const section = requested === 'calling' && !callingAvailable ? 'overview' : requested;
+
+  // Re-check with Meta on opening Settings, then re-read when moving
+  // between sections, since the number may just have been connected.
+  useEffect(() => {
+    void refreshCalling(true);
+  }, [refreshCalling]);
+  useEffect(() => {
+    void refreshCalling();
+  }, [requested, refreshCalling]);
 
   const go = (next: SettingsSection) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -80,6 +95,7 @@ function SettingsPageInner() {
     security: <SecurityPanel />,
     appearance: <AppearancePanel />,
     whatsapp: <WhatsAppConfig />,
+    calling: <CallingSettings />,
     social: <SocialChannelsSettings />,
     templates: <TemplateManager />,
     'quick-replies': <QuickRepliesManager />,
@@ -105,7 +121,12 @@ function SettingsPageInner() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[236px_minmax(0,1fr)] lg:items-start">
-        <SettingsRail active={section} onSelect={go} hints={hints} />
+        <SettingsRail
+          active={section}
+          onSelect={go}
+          hints={hints}
+          hidden={callingAvailable ? undefined : ['calling']}
+        />
         <div className="min-w-0">{panel[section]}</div>
       </div>
     </div>

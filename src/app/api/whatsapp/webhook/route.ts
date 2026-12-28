@@ -11,6 +11,8 @@ import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchInboundToTriage } from '@/lib/triage/dispatch'
 import { triageInputFor } from '@/lib/triage/inbound'
+import { describePermissionReply, type CallPermissionReply } from '@/lib/calls/permission'
+import { handleCallsWebhook, type CallsWebhookValue } from '@/lib/calls/webhook'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import {
   buildOrderSummary,
@@ -65,9 +67,11 @@ interface WhatsAppMessage {
    * to advance the per-contact run.
    */
   interactive?: {
-    type: 'button_reply' | 'list_reply'
+    type: 'button_reply' | 'list_reply' | 'call_permission_reply'
     button_reply?: { id: string; title: string }
     list_reply?: { id: string; title: string; description?: string }
+    /** The customer's answer when we asked to call them. */
+    call_permission_reply?: CallPermissionReply
   }
   /**
    * Set when the customer taps a quick-reply button on a TEMPLATE message.
@@ -305,6 +309,20 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       }
       if (change.field === 'smb_app_state_sync') {
         await handleSmbAppStateSync(change.value as unknown as SmbStateSyncValue)
+        continue
+      }
+
+      // Voice calls. Isolated so a failure never drops messages that
+      // share the same delivery.
+      if (change.field === 'calls') {
+        try {
+          await handleCallsWebhook(
+            supabaseAdmin(),
+            change.value as unknown as CallsWebhookValue,
+          )
+        } catch (error) {
+          console.error('[webhook] calls handler failed:', error)
+        }
         continue
       }
 
@@ -1506,7 +1524,14 @@ async function processMessage(
   // parseMessageContent. Silence the unused-var warning:
   void mediaType
 
-  const contentType = toStoredContentType(message.type)
+  // An answer to "may we call you?" is shown in the chat, but it isn't
+  // something the customer said: bots and automations must not reply.
+  const callPermissionReply = message.interactive?.call_permission_reply
+  if (callPermissionReply) {
+    contentText = describePermissionReply(callPermissionReply, Number(message.timestamp))
+  }
+
+  const contentType = callPermissionReply ? 'text' : toStoredContentType(message.type)
 
   // Determine whether this is the contact's very first inbound message
   // BEFORE we insert, so the count is accurate. Covers the case where
@@ -1554,6 +1579,8 @@ async function processMessage(
   if (convError) {
     console.error('Error updating conversation:', convError)
   }
+
+  if (callPermissionReply) return
 
   // If this contact was a recent broadcast recipient, flag the reply
   // so the broadcast's `replied_count` advances (via the aggregate
