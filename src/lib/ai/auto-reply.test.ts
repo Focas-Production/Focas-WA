@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   retrieveKnowledge: vi.fn(),
   generateReply: vi.fn(),
   engineSendText: vi.fn(),
+  loadAgent: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
     autoResponders: [] as { id: string }[],
@@ -17,6 +18,10 @@ const h = vi.hoisted(() => ({
   },
 }))
 
+vi.mock('./agents', async (original) => ({
+  ...(await original<typeof import('./agents')>()),
+  loadAgent: h.loadAgent,
+}))
 vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }))
 vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
@@ -208,5 +213,62 @@ describe('dispatchInboundToAiReply — handoff', () => {
       ai_autoreply_disabled: true,
       assigned_agent_id: 'agent-7',
     })
+  })
+})
+
+describe('dispatchInboundToAiReply — rules on the same message', () => {
+  it('answers when active rules did not reply', async () => {
+    h.state.autoResponders = [{ id: 'a1' }]
+    expect(await dispatchInboundToAiReply({ ...ARGS, rules: { replied: false, startAi: false } })).toBe(true)
+  })
+
+  it('stands down when a rule replied', async () => {
+    h.engineSendText.mockClear()
+    expect(await dispatchInboundToAiReply({ ...ARGS, rules: { replied: true, startAi: false } })).toBe(false)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+
+  it('answers after a reply when the rule handed over to the AI', async () => {
+    expect(await dispatchInboundToAiReply({ ...ARGS, rules: { replied: true, startAi: true } })).toBe(true)
+  })
+
+  it('reports false when it hands off instead of answering', async () => {
+    h.generateReply.mockResolvedValue({ text: '', handoff: true })
+    expect(await dispatchInboundToAiReply({ ...ARGS, rules: { replied: false, startAi: false } })).toBe(false)
+  })
+})
+
+describe('dispatchInboundToAiReply — named agents', () => {
+  const agent = { id: 'ag-1', name: 'Fees', description: null, language: 'ta', instructions: 'Be brief.', is_active: true }
+  beforeEach(() => {
+    h.state.conv = { ...h.state.conv, ai_agent_id: 'ag-1' }
+    h.loadAgent.mockReset().mockResolvedValue(agent)
+    h.retrieveKnowledge.mockClear()
+    h.generateReply.mockClear()
+    h.engineSendText.mockClear()
+  })
+
+  it('answers as the agent, with its own documents, even with auto-reply off', async () => {
+    h.loadAiConfig.mockResolvedValue(aiConfig({ autoReplyEnabled: false }))
+    expect(await dispatchInboundToAiReply(ARGS)).toBe(true)
+    expect(h.loadAgent).toHaveBeenCalledWith(expect.anything(), 'acct-1', 'ag-1')
+    expect(h.retrieveKnowledge.mock.calls[0].at(-1)).toBe('ag-1')
+    const prompt = h.generateReply.mock.calls[0][0].systemPrompt as string
+    expect(prompt).toContain('Be brief.')
+    expect(prompt).toContain('Tamil')
+  })
+
+  it.each([['switched off', { ...agent, is_active: false }], ['deleted', null]])(
+    'stays silent when the agent is %s',
+    async (_what, found) => {
+      h.loadAgent.mockResolvedValue(found)
+      expect(await dispatchInboundToAiReply(ARGS)).toBe(false)
+      expect(h.engineSendText).not.toHaveBeenCalled()
+    },
+  )
+
+  it('stays silent when AI is off for the account', async () => {
+    h.loadAiConfig.mockResolvedValue(null)
+    expect(await dispatchInboundToAiReply(ARGS)).toBe(false)
   })
 })

@@ -1,15 +1,16 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { resolveFallbackPolicy } from '@/lib/flows/fallback'
+import { validateFlowForActivation } from '@/lib/flows/validate'
+import { unusableForms } from '@/lib/forms/store'
+import { startedByMessage } from '@/lib/automations/usage'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 
 /**
  * GET   /api/flows/[id]  — fetch one flow with its nodes.
  * PUT   /api/flows/[id]  — replace name/trigger/entry/fallback + the
- *                          full node graph (delete-then-insert under
- *                          the hood; not atomic, but the runner is
- *                          resilient to mid-edit reads — node_not_found
- *                          gracefully ends the run).
+ *                          full node graph (replaced in one transaction).
  * DELETE /api/flows/[id] — hard delete (RLS+CASCADE clean up nodes,
  *                          runs, events).
  *
@@ -118,6 +119,43 @@ export async function PUT(
 
   const admin = supabaseAdmin()
 
+  // Customers are talking to an active chatbot right now, so a change that
+  // would break it has to be fixed (or the chatbot paused) first.
+  if (body.nodes !== undefined) {
+    const { data: live } = await admin
+      .from('flows')
+      .select('account_id, name, status, trigger_type, trigger_config, entry_node_id')
+      .eq('id', id)
+      .single()
+    if (live?.status === 'active') {
+      const issues = validateFlowForActivation(
+        {
+          name: body.name ?? live.name,
+          trigger_type: body.trigger_type ?? live.trigger_type,
+          trigger_config: body.trigger_config ?? live.trigger_config,
+          entry_node_id:
+            body.entry_node_id === undefined ? live.entry_node_id : body.entry_node_id,
+        },
+        body.nodes,
+      )
+      issues.push(
+        ...(await unusableForms(admin, live.account_id, body.nodes)).map((node_key) => ({
+          severity: 'error' as const,
+          scope: 'node' as const,
+          node_key,
+          field: 'form_id',
+          message: 'This WhatsApp Flow is not published. Publish it or choose another.',
+        })),
+      )
+      if (issues.some((i) => i.severity === 'error')) {
+        return NextResponse.json(
+          { error: 'This chatbot is active. Fix the issues or pause it before saving.', issues },
+          { status: 422 },
+        )
+      }
+    }
+  }
+
   // Update the flow row first — the body may not include `nodes` (a
   // header-only save for editing the trigger config without touching
   // the graph). Skip node replacement in that case.
@@ -133,7 +171,7 @@ export async function PUT(
   if (body.entry_node_id !== undefined)
     flowPatch.entry_node_id = body.entry_node_id
   if (body.fallback_policy !== undefined)
-    flowPatch.fallback_policy = body.fallback_policy
+    flowPatch.fallback_policy = resolveFallbackPolicy(body.fallback_policy)
 
   const { error: updErr } = await admin
     .from('flows')
@@ -144,29 +182,19 @@ export async function PUT(
   }
 
   if (body.nodes !== undefined) {
-    // Delete-then-insert. Not transactional but the runner handles
-    // mid-edit reads safely (a node_not_found ends the run cleanly).
-    const { error: delErr } = await admin
-      .from('flow_nodes')
-      .delete()
-      .eq('flow_id', id)
-    if (delErr) {
-      return NextResponse.json({ error: delErr.message }, { status: 500 })
-    }
-    if (body.nodes.length > 0) {
-      const { error: insErr } = await admin.from('flow_nodes').insert(
-        body.nodes.map((n) => ({
-          flow_id: id,
-          node_key: n.node_key,
-          node_type: n.node_type,
-          config: n.config,
-          position_x: n.position_x ?? 0,
-          position_y: n.position_y ?? 0,
-        })),
-      )
-      if (insErr) {
-        return NextResponse.json({ error: insErr.message }, { status: 500 })
-      }
+    // One transaction (migration 063): a refused save keeps the old steps.
+    const { error: nodesErr } = await admin.rpc('replace_flow_nodes', {
+      p_flow_id: id,
+      p_nodes: body.nodes.map((n) => ({
+        node_key: n.node_key,
+        node_type: n.node_type,
+        config: n.config ?? {},
+        position_x: Math.round(n.position_x ?? 0),
+        position_y: Math.round(n.position_y ?? 0),
+      })),
+    })
+    if (nodesErr) {
+      return NextResponse.json({ error: nodesErr.message }, { status: 500 })
     }
   }
 
@@ -191,14 +219,18 @@ export async function DELETE(
 
   // Writes require at least `agent` — see the PUT handler note. The
   // service-role client below bypasses the agent-gated flows_delete RLS.
+  let accountId: string
   try {
-    await requireRole('agent')
+    accountId = (await requireRole('agent')).accountId
   } catch (err) {
     return toErrorResponse(err)
   }
 
   const guard = await requireOwnership(id)
   if (!guard.ok) return NextResponse.json(guard.body, { status: guard.status })
+
+  const inUse = await startedByMessage(supabaseAdmin(), accountId, 'flow_id', id)
+  if (inUse) return NextResponse.json({ error: inUse }, { status: 409 })
 
   // CASCADE on flow_nodes / flow_runs / flow_run_events handles the
   // children. Active runs end abruptly — there's no graceful "drain"

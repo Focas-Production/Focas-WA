@@ -25,9 +25,9 @@
     "contacts": "Contacts",
     "pipelines": "Pipelines",
     "broadcasts": "Broadcasts",
-    "automations": "Automations",
+    "automations": "Rules",
     "commentAutomations": "Comment Automations",
-    "flows": "Flows",
+    "flows": "Chatbots",
     "aiAgents": "AI Agents",
     "settings": "Settings",
     "beta": "Beta",
@@ -43,7 +43,15 @@
     "menuProfile": "Profile",
     "menuSettings": "Settings",
     "menuSignOut": "Sign out",
-    "calls": "Calls"
+    "calls": "Calls",
+    "sections": {
+      "automation": "Automation"
+    },
+    "replyMaterials": "Reply Material",
+    "routing": "Routing",
+    "defaultActions": "Default Actions",
+    "sequences": "Sequences",
+    "whatsappFlows": "WhatsApp Flows"
   },
   "Header": {
     "dashboard": "Dashboard",
@@ -53,7 +61,7 @@
     "contacts": "Contacts",
     "pipelines": "Pipelines",
     "broadcasts": "Broadcasts",
-    "automations": "Automations",
+    "automations": "Rules",
     "settings": "Settings",
     "openMenu": "Open menu",
     "openAccountMenu": "Open account menu",
@@ -62,7 +70,14 @@
     "menuProfile": "Profile",
     "menuSettings": "Settings",
     "menuSignOut": "Sign out",
-    "calls": "Calls"
+    "calls": "Calls",
+    "replyMaterials": "Reply Material",
+    "routing": "Routing",
+    "defaultActions": "Default Actions",
+    "chatbots": "Chatbots",
+    "aiAgents": "AI Agents",
+    "sequences": "Sequences",
+    "whatsappFlows": "WhatsApp Flows"
   },
   "ModeToggle": {
     "switchMode": "Switch to {mode} mode"
@@ -862,12 +877,12 @@
   },
   "Automations": {
     "list": {
-      "title": "Automations",
+      "title": "Rules",
       "subtitle": "Build workflows that react to WhatsApp® events automatically.",
-      "create": "Create Automation",
+      "create": "Add rule",
       "retry": "Retry",
       "templatesTitle": "Quick-start templates",
-      "emptyTitle": "No automations yet",
+      "emptyTitle": "No rules yet",
       "emptyDesc": "Pick a template above or create one from scratch.",
       "runs": "{count} run",
       "runsPlural": "{count} runs",
@@ -879,18 +894,20 @@
       "viewLogs": "View Logs",
       "delete": "Delete",
       "cancel": "Cancel",
-      "deleteTitle": "Delete automation",
+      "deleteTitle": "Delete rule",
       "deleteDesc": "This permanently removes {name} and its execution history. This cannot be undone.",
       "toasts": {
-        "activated": "Automation activated",
-        "paused": "Automation paused",
-        "duplicated": "Automation duplicated",
-        "deleted": "Automation deleted",
+        "activated": "Rule activated",
+        "paused": "Rule paused",
+        "duplicated": "Rule duplicated",
+        "deleted": "Rule deleted",
         "updateError": "Failed to update",
         "duplicateError": "Failed to duplicate",
-        "deleteError": "Failed to delete"
+        "deleteError": "Failed to delete",
+        "reordered": "Order saved",
+        "reorderError": "Could not save the order"
       },
-      "search": "Search automations…",
+      "search": "Search rules…",
       "filterAll": "All",
       "filterOn": "On",
       "filterOff": "Off",
@@ -905,19 +922,28 @@
       "off": "Off",
       "moreSteps": "+{count} more",
       "noActions": "No actions yet",
-      "noResults": "No automations match your search.",
-      "never": "never"
+      "noResults": "No rules match your search.",
+      "never": "never",
+      "tabEvent": "Event based",
+      "tabTime": "Time based",
+      "reorder": "Reorder",
+      "reorderTitle": "Reorder rules",
+      "reorderDesc": "Drag rules into the order they should run. When a message matches several rules, they all run, top first.",
+      "saveOrder": "Save order",
+      "dragHandle": "Move {name}",
+      "showing": "Showing {shown} of {total}",
+      "showingMore": "Showing {shown} of {total}, scroll to load more"
     },
     "edit": {
       "loading": "Loading...",
       "loadError": "Failed to load ({status})",
-      "back": "Back to Automations"
+      "back": "Back to Rules"
     },
     "logs": {
       "title": "Execution logs",
       "loadError": "Failed to load logs",
       "emptyTitle": "No executions yet",
-      "emptyDesc": "Trigger this automation to see runs here.",
+      "emptyDesc": "Trigger this rule to see runs here.",
       "unknownContact": "Unknown contact",
       "step": "{count} step",
       "stepPlural": "{count} steps",
@@ -944,7 +970,13 @@
         "wait": "Wait",
         "condition": "Condition (If/Else)",
         "send_webhook": "Send Webhook",
-        "close_conversation": "Close Conversation"
+        "close_conversation": "Close Conversation",
+        "send_material": "Send Reply Material",
+        "start_flow": "Start Chatbot",
+        "start_ai": "Start AI Support Agent",
+        "start_sequence": "Start Sequence",
+        "stop_sequence": "Stop Sequence",
+        "send_catalog": "Send Catalog"
       },
       "triggers": {
         "new_message_received": {
@@ -961,7 +993,7 @@
         },
         "interactive_reply": {
           "label": "Button / List Reply",
-          "hint": "Customer taps a button or list row whose id matches — chain menus across automations"
+          "hint": "Customer taps a button or list row whose id matches — chain menus across rules"
         },
         "new_contact_created": {
           "label": "New Contact Created",
@@ -983,21 +1015,21 @@
       "trigger": "Trigger",
       "triggerType": "Trigger type",
       "keywords": "Keywords",
-      "keywordsHint": "Comma-separated list (e.g. hello, help, buy)",
+      "keywordsHint": "Type a keyword and press Enter",
       "replyIds": "Reply IDs",
       "replyIdsHint": "yes, no, more_info",
       "replyIdsHelp": "Comma-separated button/list-row ids to match, exact. Use the same ids you set on a Send Buttons / Send List step.",
       "schedule": "Schedule",
-      "scheduleHint": "Cron expression (e.g. 0 9 * * 1-5)",
+      "scheduleHint": "Cron expression",
       "active": "Active",
       "activeAria": "Active",
       "save": "Save",
       "saveDraft": "Save Draft",
-      "untitled": "Untitled automation",
-      "backToAutomations": "Back to automations",
+      "untitled": "Untitled rule",
+      "backToAutomations": "Back to rules",
       "toasts": {
-        "saved": "Automation saved",
-        "created": "Automation created",
+        "saved": "Rule saved",
+        "created": "Rule created",
         "saveFailed": "Save failed"
       },
       "tags": {
@@ -1028,14 +1060,6 @@
         "unknownPipeline": "{id} (unknown pipeline)",
         "unknownStage": "{id} (unknown stage)"
       },
-      "templates": {
-        "templateLabel": "Template",
-        "templateNameLabel": "Template name",
-        "languageLabel": "Language",
-        "select": "Select a template…",
-        "unknown": "{name} ({lang}) — not in approved list",
-        "unknownLang": "unknown"
-      },
       "branches": {
         "yes": "Yes",
         "no": "No",
@@ -1049,8 +1073,9 @@
         "tagLabel": "Tag",
         "modeLabel": "Mode",
         "modes": {
-          "round_robin": "Round-robin",
-          "specific": "Specific agent"
+          "round_robin": "Everyone, in turn",
+          "specific": "Specific agent",
+          "team": "A team, in turn"
         },
         "agentLabel": "Agent",
         "fieldLabel": "Field",
@@ -1069,7 +1094,8 @@
           "tag_presence": "Tag presence",
           "contact_field": "Contact field",
           "message_content": "Message content",
-          "time_of_day": "Time of day"
+          "time_of_day": "Time of day",
+          "keyword": "Keyword"
         },
         "operandLabel": "Operand",
         "placeholderTime": "HH:mm-HH:mm",
@@ -1097,13 +1123,41 @@
         "conditionHint": "Add actions under “If yes” and “If no” below.",
         "timezoneLabel": "Timezone",
         "timezoneServer": "Server clock (usually UTC)",
-        "timezoneMissing": "Pick your timezone so these hours match your business hours."
+        "timezoneMissing": "Pick your timezone so these hours match your business hours.",
+        "matchFuzzy": "Fuzzy",
+        "matchHints": {
+          "contains": "The keyword appears anywhere in the message.",
+          "exact": "The whole message is the keyword.",
+          "fuzzy": "Also matches small typing mistakes."
+        },
+        "notCaseSensitive": "Not case sensitive.",
+        "negate": "Reverse: continue when this is not true",
+        "materialLabel": "Reply material",
+        "flowLabel": "Chatbot",
+        "selectFlow": "Select a chatbot…",
+        "flowInactive": "not active",
+        "flowInactiveWarning": "This chatbot is not active, so the step will fail until you activate it.",
+        "startAiHint": "Unassigns the chat and lets your AI agent answer. AI auto-reply must be switched on under AI Agents.",
+        "teamLabel": "Team",
+        "selectTeam": "Select a team…",
+        "noTeams": "No teams yet. An admin can create one under Routing.",
+        "aiAgentLabel": "AI agent",
+        "aiAgentGeneral": "General assistant",
+        "aiAgentOff": "off",
+        "aiAgentOffWarning": "This agent is off. Turn it on under AI Agents, or this action fails.",
+        "startAgentHint": "Unassigns the chat and lets this agent answer. AI must be set up under AI Agents.",
+        "sequenceLabel": "Sequence",
+        "selectSequence": "Choose a sequence…",
+        "allSequences": "Every sequence",
+        "sequenceOffWarning": "This sequence is off. Turn it on, or this action fails.",
+        "startSequenceHint": "Contacts already in it, or opted out of campaigns, aren't added again.",
+        "stopSequenceHint": "Messages that were already sent stay."
       },
       "on": "On",
       "off": "Off",
       "intro": "When something happens on WhatsApp, run these actions in order. Click any card to change it.",
       "when": "When",
-      "triggerQuestion": "What should start this automation?",
+      "triggerQuestion": "What should start this rule?",
       "edit": "Edit",
       "done": "Done",
       "delete": "Delete",
@@ -1113,7 +1167,7 @@
       "insertHere": "Insert an action here",
       "addAction": "Add action",
       "addFirstAction": "Add the first action",
-      "emptySteps": "Nothing happens yet — add an action to tell the automation what to do.",
+      "emptySteps": "Nothing happens yet — add an action to tell the rule what to do.",
       "moveUp": "Move up",
       "moveDown": "Move down",
       "picker": {
@@ -1140,7 +1194,13 @@
         "close_conversation": "Mark the conversation as closed",
         "wait": "Pause before the next action",
         "condition": "Do different things depending on a tag, field, message or time",
-        "send_webhook": "Send the event to another system’s URL"
+        "send_webhook": "Send the event to another system’s URL",
+        "send_material": "Send a saved text, image, video, document or sticker",
+        "start_flow": "Move the contact into one of your chatbots",
+        "start_ai": "Let the AI answer from your knowledge base",
+        "start_sequence": "Add the contact to a series of timed messages",
+        "stop_sequence": "End the messages the contact is still due to get",
+        "send_catalog": "Your WhatsApp catalog, or products you choose"
       },
       "summary": {
         "messageContains": "Message contains",
@@ -1168,53 +1228,116 @@
         "is": "is",
         "timeBetween": "Time is between",
         "setTimes": "Set a time range",
-        "pickTimezone": "Pick a timezone"
+        "pickTimezone": "Pick a timezone",
+        "messageLike": "Message is close to",
+        "toTagged": "to contacts tagged",
+        "pickMaterial": "Pick a reply material",
+        "pickFlow": "Pick a chatbot",
+        "pickTeam": "Pick a team",
+        "toTeam": "In turn across",
+        "startsAi": "The AI agent takes over",
+        "pickSequence": "Pick a sequence"
+      },
+      "removeKeyword": "Remove {keyword}",
+      "deletedItem": "Deleted item",
+      "schedules": {
+        "daily": "Every day",
+        "weekly": "On selected days",
+        "monthly": "Every month",
+        "custom": "Custom (cron)",
+        "time": "Time",
+        "dayOfMonth": "Day of the month",
+        "shortMonths": "Months without this day are skipped.",
+        "audience": "Run for contacts with tag",
+        "nextRun": "Next run: {when}.",
+        "neverRuns": "This schedule never runs.",
+        "templateHint": "Use a template to reach contacts who have not written in the last 24 hours.",
+        "days": {
+          "0": "Sun",
+          "1": "Mon",
+          "2": "Tue",
+          "3": "Wed",
+          "4": "Thu",
+          "5": "Fri",
+          "6": "Sat"
+        }
+      },
+      "filters": {
+        "add": "Add filter",
+        "eyebrow": "Filter",
+        "title": "Continue only if",
+        "if": "If",
+        "and": "And",
+        "or": "Or",
+        "not": "Not:",
+        "remove": "Remove condition",
+        "delete": "Delete filter block"
       }
     }
   },
   "Flows": {
     "list": {
-      "title": "Flows",
-      "beta": "Beta",
-      "description": "Build branching, button-driven WhatsApp conversations. Useful for menus, FAQs, and triage before a human steps in.",
-      "newFlow": "New flow",
+      "title": "Chatbots",
+      "description": "Conversations that run by themselves: menus, questions and answers, before your team steps in.",
+      "newFlow": "Add chatbot",
       "statusDraft": "Draft",
       "statusActive": "Active",
       "statusArchived": "Archived",
-      "loadError": "Couldn't load flows.",
-      "createError": "Couldn't create flow.",
-      "cloneError": "Clone failed",
-      "deleteConfirm": "Delete \"{name}\"? Any active runs will end immediately.",
-      "deleteSuccess": "Flow deleted.",
-      "deleteError": "Couldn't delete flow.",
-      "emptyTitle": "No flows yet",
+      "loadError": "Couldn't load chatbots.",
+      "createError": "Couldn't create the chatbot.",
+      "cloneError": "Couldn't use this template",
+      "deleteConfirm": "Delete \"{name}\"? Customers who are in it now stop where they are. This can't be undone.",
+      "deleteSuccess": "Chatbot deleted.",
+      "deleteError": "Couldn't delete the chatbot.",
+      "emptyTitle": "No chatbots yet",
       "emptyDesc": "Build your first conversation — a welcome menu, an order lookup, an FAQ bot. Customers tap buttons; the bot routes them to the right answer (or the right agent).",
-      "createFirst": "Create your first flow",
-      "createTitle": "Create a new flow",
-      "createDesc": "Start from a template or build from scratch.",
-      "startTemplate": "Start from a template",
+      "createFirst": "Create your first chatbot",
+      "createTitle": "Add chatbot",
+      "createDesc": "Give it a name. You add the steps next.",
       "nodeCount": "{count} {count, plural, =1 {step} other {steps}}",
-      "startBlank": "Or start blank",
       "placeholderName": "e.g. Welcome menu",
       "cancel": "Cancel",
-      "createBlank": "Create blank flow",
-      "runCount": "{count} {count, plural, =1 {run} other {runs}}",
+      "createBlank": "Create",
       "edit": "Edit",
       "delete": "Delete",
       "triggerKeywordNone": "Triggers on keyword (none set)",
       "triggerKeyword": "Triggers on: {keywords}",
       "triggerFirstInbound": "Triggers on a contact's first-ever inbound message",
-      "triggerManual": "Manual trigger"
+      "triggerManual": "Manual trigger",
+      "nameLabel": "Name",
+      "tabYours": "Your chatbots",
+      "tabLibrary": "Library",
+      "libraryDesc": "Ready-made chatbots. Pick one and change it to fit.",
+      "use": "Use this",
+      "search": "Search chatbots",
+      "noMatch": "No chatbot matches “{query}”.",
+      "import": "Import",
+      "importing": "Importing…",
+      "importSuccess": "Imported as a draft. Check the steps before you activate it.",
+      "importError": "Couldn't import the file.",
+      "importTooLarge": "The file is larger than 1 MB.",
+      "export": "Export",
+      "duplicate": "Duplicate",
+      "duplicateSuccess": "Chatbot duplicated.",
+      "duplicateError": "Couldn't duplicate the chatbot.",
+      "logs": "Logs",
+      "more": "More actions for {name}",
+      "colName": "Chatbot",
+      "colTriggered": "Triggered",
+      "colSteps": "Steps finished",
+      "colFinished": "Finished",
+      "colCreated": "Created",
+      "colUpdated": "Last updated"
     },
     "edit": {
-      "notFound": "Flow not found.",
-      "backToFlows": "← Back to flows",
-      "loadError": "Couldn't load flow."
+      "notFound": "Chatbot not found.",
+      "backToFlows": "← Back to chatbots",
+      "loadError": "Couldn't load chatbot."
     },
     "logs": {
       "title": "Runs",
-      "description": "The 50 most recent times this flow ran. Expand a row to see the engine's per-step log.",
-      "emptyState": "No runs yet. Trigger the flow from a personal WhatsApp number to see it appear here.",
+      "description": "The 50 most recent times this chatbot ran. Expand a row to see the engine's per-step log.",
+      "emptyState": "No runs yet. Trigger the chatbot from a personal WhatsApp number to see it appear here.",
       "loadError": "Couldn't load runs.",
       "unknownContact": "Unknown contact",
       "atNode": "at {node}",
@@ -1231,7 +1354,7 @@
       "statusFailed": "Failed"
     },
     "builder": {
-      "triggerTitle": "What starts this flow?",
+      "triggerTitle": "What starts this chatbot?",
       "whenLabel": "Start when…",
       "triggerKeywordTitle": "A message contains a keyword",
       "triggerFirstInboundTitle": "A customer messages you for the first time",
@@ -1317,17 +1440,122 @@
         "buttonNumber": "Button {count}",
         "optionNumber": "Option {count}",
         "whenTapped": "When tapped, go to",
-        "removeOption": "Remove"
+        "removeOption": "Remove",
+        "defaultNext": "If they reply something else, go to",
+        "defaultNextHint": "Leave empty to use the chatbot's fallback message.",
+        "answerFormat": "Accept",
+        "answerFormats": {
+          "any": "Any text",
+          "email": "Email address",
+          "phone": "Phone number",
+          "number": "Number"
+        },
+        "invalidText": "If the answer doesn't fit, say",
+        "placeholders": "You can use",
+        "deletedItem": "Deleted item",
+        "templateLabel": "Template",
+        "pickTemplate": "Choose a template…",
+        "noTemplates": "You have no approved templates yet. Create one under Templates.",
+        "templateUnavailable": "{name} (no longer approved)",
+        "templateVariable": "Value for {name}",
+        "linkButtonText": "Button text (max 20 characters)",
+        "linkUrl": "Web address the button opens",
+        "contactDetail": "Contact detail",
+        "contactFields": {
+          "name": "Name",
+          "email": "Email",
+          "company": "Company"
+        },
+        "newValue": "New value",
+        "assignMode": "Give the chat to",
+        "assignModes": {
+          "team": "A team",
+          "specific": "One teammate",
+          "round_robin": "Everyone in turn"
+        },
+        "teamLabel": "Team",
+        "pickTeam": "Choose a team…",
+        "noTeams": "You have no teams yet. Create one under Routing.",
+        "teamHint": "Chats go to the team's members in turn.",
+        "agentLabel": "Teammate",
+        "pickAgent": "Choose a teammate…",
+        "chatStatusLabel": "Set the chat to",
+        "chatStatuses": {
+          "open": "Open",
+          "pending": "Pending",
+          "closed": "Closed"
+        },
+        "subscribe": "Subscribe",
+        "unsubscribe": "Unsubscribe",
+        "subscriptionHint": "Unsubscribed contacts are skipped by broadcast campaigns.",
+        "waitFor": "Wait for",
+        "unit": "Unit",
+        "units": {
+          "minutes": "Minutes",
+          "hours": "Hours",
+          "days": "Days"
+        },
+        "delayHint": "If the customer writes while waiting, your rules, AI agent or team can answer. The chatbot still continues afterwards.",
+        "chatbotLabel": "Chatbot",
+        "pickChatbot": "Choose a chatbot…",
+        "chatbotInactive": "This chatbot isn't active, so it won't start.",
+        "startFlowHint": "This chatbot ends here. Saved answers carry over to the next one.",
+        "aiIntro": "Message to the customer",
+        "aiHint": "The AI agent answers from the customer's next message on. Turn on AI replies in Settings for this to work.",
+        "webhookMethod": "Method",
+        "webhookUrl": "Web address",
+        "webhookHeaders": "Headers",
+        "addHeader": "Add header",
+        "headerName": "Name",
+        "headerValue": "Value",
+        "webhookBody": "JSON to send",
+        "webhookBodyHint": "Leave empty to send the contact's details and all saved answers.",
+        "webhookSave": "Keep from the response",
+        "addSaved": "Add value",
+        "savePath": "e.g. data.status",
+        "saveAs": "Save as",
+        "webhookSuccess": "If it works, go to",
+        "webhookFailed": "If it fails, go to (optional)",
+        "aiAgent": "AI agent",
+        "aiAgentGeneral": "General assistant",
+        "aiAgentOff": "This agent is off. Turn it on under AI Agents, or this step fails.",
+        "aiAgentHint": "This agent answers from the customer's next message on.",
+        "formLabel": "WhatsApp Flow",
+        "pickForm": "Choose a WhatsApp Flow…",
+        "noForms": "Publish one under WhatsApp Flows first.",
+        "formNotPublished": "This one isn't published, so it can't be sent.",
+        "formButton": "Text on the button (30 characters)",
+        "formFilledIn": "When it is filled in, go to",
+        "formOtherReply": "For any other reply, go to (optional)",
+        "formHint": "Every answer is saved and can be used in later steps. WhatsApp only.",
+        "utmHint": "Saves what is known about where the customer came from: the ad they tapped, or utm_ values in a link or in the prefilled text of a wa.me link. Values that aren't known stay empty.",
+        "sheetOps": {
+          "append": "Add a row",
+          "find": "Find a row",
+          "update": "Update a row"
+        },
+        "sheetUrl": "Web address of the Google Sheet",
+        "sheetTab": "Tab name (optional, first tab if empty)",
+        "sheetMatchColumn": "Look in column",
+        "sheetMatchValue": "For the value",
+        "sheetValues": "Values to write",
+        "sheetAddValue": "Add column",
+        "sheetColumn": "Column heading",
+        "sheetValue": "Value",
+        "sheetHint": "The first row of the sheet must hold the column headings. Share the sheet with your service account as an editor.",
+        "sheetSettings": "Google Sheets settings",
+        "sheetFailed": "If nothing is found or it fails, go to (optional)"
       },
       "categories": {
         "messaging": "Send something",
-        "logic": "Ask, check or tag",
-        "flow": "Start or finish"
+        "logic": "Ask, check or wait",
+        "actions": "Update the contact or chat",
+        "flow": "Start, hand over or finish"
       },
       "nodes": {
         "start": {
           "label": "Start",
-          "blurb": "What starts this flow"
+          "blurb": "What starts this chatbot"
         },
         "send_message": {
           "label": "Send message",
@@ -1357,6 +1585,46 @@
           "label": "Tag contact",
           "blurb": "Adds or removes a contact tag"
         },
+        "send_template": {
+          "label": "Send template",
+          "blurb": "Sends an approved WhatsApp template"
+        },
+        "send_cta_url": {
+          "label": "Link button",
+          "blurb": "Message with a button that opens a web page"
+        },
+        "delay": {
+          "label": "Time delay",
+          "blurb": "Waits a while before the next step"
+        },
+        "update_contact": {
+          "label": "Update contact",
+          "blurb": "Saves a detail on the contact"
+        },
+        "assign": {
+          "label": "Assign chat",
+          "blurb": "Gives the chat to a team or teammate"
+        },
+        "chat_status": {
+          "label": "Chat status",
+          "blurb": "Opens, holds or closes the chat"
+        },
+        "subscription": {
+          "label": "Subscribe / unsubscribe",
+          "blurb": "Opts the contact in or out of campaigns"
+        },
+        "webhook": {
+          "label": "Webhook",
+          "blurb": "Sends or fetches data from your own system"
+        },
+        "start_flow": {
+          "label": "Start another chatbot",
+          "blurb": "Continues the conversation in another chatbot"
+        },
+        "ai_handover": {
+          "label": "AI agent",
+          "blurb": "Lets your AI agent answer from here on"
+        },
         "handoff": {
           "label": "Hand over to agent",
           "blurb": "Passes the chat to your team"
@@ -1364,6 +1632,22 @@
         "end": {
           "label": "End",
           "blurb": "The conversation ends here"
+        },
+        "send_form": {
+          "label": "WhatsApp Flow",
+          "blurb": "Sends a form and saves the answers"
+        },
+        "send_catalog": {
+          "label": "Catalog",
+          "blurb": "Sends your catalog or chosen products"
+        },
+        "collect_utm": {
+          "label": "Collect UTM",
+          "blurb": "Saves the ad or link the customer came from"
+        },
+        "google_sheet": {
+          "label": "Google Sheets",
+          "blurb": "Adds, finds or updates a row"
         }
       },
       "canvasHint": "Read from left to right. Click a step to edit it, or press + to add what happens next.",
@@ -1379,7 +1663,11 @@
       "startsOnKeyword": "When a customer sends {keywords}",
       "startsOnFirstMessage": "When a customer messages you for the first time",
       "startsManually": "Only when started manually",
-      "startsNoKeyword": "Click to choose the keywords that start this flow"
+      "startsNoKeyword": "Click to choose the keywords that start this chatbot",
+      "branchSuccess": "Success",
+      "branchFilledIn": "Filled in",
+      "branchFailed": "Failed",
+      "branchDefault": "Any other reply"
     },
     "validation": {
       "noIssues": "Everything looks good. Ready to activate.",
@@ -1389,9 +1677,10 @@
     "editorState": {
       "saved": "Saved.",
       "fixIssues": "Fix the issues below before activating.",
-      "statusActivated": "Flow activated.",
+      "statusActivated": "Chatbot activated.",
       "statusArchived": "Archived.",
-      "statusDraft": "Saved as draft."
+      "statusDraft": "Saved as draft.",
+      "fixBeforeSavingLive": "This chatbot is active. Fix the issues below or pause it before saving."
     },
     "summary": {
       "options": "{count} {count, plural, =1 {option} other {options}}",
@@ -1408,8 +1697,89 @@
       "opMissing": "missing",
       "modeAdd": "Add",
       "modeRemove": "Remove",
-      "tagPicked": "{mode} tag {tag}…",
-      "tagNone": "{mode} tag (none picked)"
+      "tagPicked": "{mode} tag {tag}",
+      "tagNone": "{mode} tag (none picked)",
+      "field_name": "Name",
+      "field_email": "Email",
+      "field_company": "Company",
+      "contactField": "Contact detail",
+      "assignRoundRobin": "To everyone in turn",
+      "assignTo": "To {name}",
+      "status_open": "Open the chat",
+      "status_pending": "Set the chat to pending",
+      "status_closed": "Close the chat",
+      "subscribe": "Subscribe to campaigns",
+      "unsubscribe": "Unsubscribe from campaigns",
+      "wait_minutes": "Wait {count} {count, plural, =1 {minute} other {minutes}}",
+      "wait_hours": "Wait {count} {count, plural, =1 {hour} other {hours}}",
+      "wait_days": "Wait {count} {count, plural, =1 {day} other {days}}",
+      "productCount": "{count} {count, plural, =1 {product} other {products}}",
+      "sheet_append": "Add a row",
+      "sheet_find": "Find a row",
+      "sheet_update": "Update a row"
+    },
+    "performance": {
+      "toggle": "Show performance",
+      "loadError": "Couldn't load the numbers.",
+      "reached": "reached",
+      "replied": "replied",
+      "failed": "failed"
+    },
+    "test": {
+      "button": "Test",
+      "title": "Test chatbot",
+      "description": "Nothing is sent and no data changes. Unsaved edits are included.",
+      "restart": "Start again",
+      "placeholder": "Type a reply…",
+      "finished": "The test has ended",
+      "send": "Send",
+      "sampleName": "Asha",
+      "emptyMessage": "(empty message)",
+      "notes": {
+        "notConnected": "This path isn't connected to a step yet",
+        "ended": "The chatbot ends here",
+        "handoff": "Handed over to an agent",
+        "startFlow": "Another chatbot takes over here",
+        "ai": "Your AI agent answers from here on",
+        "loop": "Stopped: these steps go round in a circle",
+        "noTags": "The test contact has no tags",
+        "ignored": "Left for your team to answer",
+        "webhook": "not called in a test, continues as success"
+      }
+    },
+    "settings": {
+      "button": "Settings",
+      "title": "Chatbot settings",
+      "description": "What happens when a customer goes off track or stops replying.",
+      "fallbackTitle": "Fallback message",
+      "onUnknown": "When a reply isn't understood",
+      "unknown": {
+        "reprompt": "Ask again",
+        "handoff": "Hand over to an agent",
+        "ignore": "Leave it to rules, AI or the team"
+      },
+      "fallbackMessage": "Message before asking again (optional)",
+      "fallbackPlaceholder": "Sorry, I didn't get that. Please choose one of the options.",
+      "tries": "Ask again up to (times)",
+      "triesError": "Enter a number from 0 to 10.",
+      "afterTries": "After that",
+      "exhaust": {
+        "handoff": "Hand over to an agent",
+        "end": "End the chatbot"
+      },
+      "timerTitle": "Chatbot timer",
+      "timerAmount": "End if there's no reply for",
+      "timerUnit": "Unit",
+      "units": {
+        "minutes": "Minutes",
+        "hours": "Hours"
+      },
+      "timerError": "Enter a whole number, up to 30 days.",
+      "timerMessage": "Message when time runs out (optional)",
+      "timerPlaceholder": "We haven't heard from you, so we've closed this chat. Write any time to start again.",
+      "timerTooLong": "WhatsApp doesn't allow this message after 24 hours of silence, so it won't be sent. Use a shorter time.",
+      "cancel": "Cancel",
+      "apply": "Apply"
     }
   },
   "Settings": {
@@ -1770,7 +2140,8 @@
       "shopify": "Shopify",
       "wallet": "Wallet",
       "products": "Catalog products",
-      "calling": "Calling"
+      "calling": "Calling",
+      "google": "Google Sheets"
     },
     "groups": {
       "account": "Account",
@@ -2126,7 +2497,12 @@
       "deleteFailed": "Could not remove the product",
       "lastSeen": "Last ordered {date}",
       "adminOnlyHint": "Only admins can edit product names.",
-      "networkError": "Could not reach the server"
+      "networkError": "Could not reach the server",
+      "catalogIdLabel": "Catalog ID",
+      "catalogIdPlaceholder": "e.g. 1234567890",
+      "catalogIdHint": "The catalog ID is in Meta Commerce Manager under Settings. It is needed to send chosen products.",
+      "inCatalog": "Catalog {id}",
+      "useCatalogId": "Set catalog {id}"
     },
     "apiKeys": {
       "title": "API keys",
@@ -2310,6 +2686,31 @@
       "templatePending": "Waiting for Meta's approval",
       "templateProblem": "Not usable (Meta status: {status}). Check it in WhatsApp Manager.",
       "templateFailed": "Could not load the template"
+    },
+    "googleSheets": {
+      "title": "Google Sheets",
+      "description": "Lets the Google Sheets step of your chatbots add, find and update rows.",
+      "steps": {
+        "1": "In the Google Cloud console, create a project and turn on the Google Sheets API.",
+        "2": "Under \"IAM & Admin\", create a service account. It needs no roles.",
+        "3": "Open it, go to \"Keys\", add a key of type JSON and keep the file safe.",
+        "4": "Upload that file here. It is stored encrypted."
+      },
+      "upload": "Upload key file",
+      "replace": "Replace key file",
+      "isConnected": "Connected",
+      "share": "Share each Google Sheet you want to use with this address, as an editor:",
+      "copy": "Copy address",
+      "copied": "Address copied",
+      "connected": "Google Sheets connected",
+      "disconnect": "Disconnect",
+      "disconnectConfirm": "Disconnect Google Sheets? Chatbot steps that use it will fail.",
+      "disconnected": "Google Sheets disconnected",
+      "wrongFile": "This isn't a Google service account key file.",
+      "error": "Something went wrong. Try again.",
+      "loadError": "Couldn't load the connection.",
+      "retry": "Try again",
+      "adminOnly": "Only admins can change this."
     }
   },
   "WalletBanner": {
@@ -2620,6 +3021,574 @@
       "send": "Send request",
       "sent": "Request sent. You can call once the customer allows it.",
       "close": "Close"
+    }
+  },
+  "ReplyMaterial": {
+    "title": "Reply Material",
+    "subtitle": "Saved replies you can use in rules and default actions.",
+    "add": "Add",
+    "createNew": "Create new",
+    "search": "Search materials…",
+    "select": "Choose from library…",
+    "deleted": "Deleted material",
+    "empty": "Nothing here yet.",
+    "noResults": "No materials match your search.",
+    "loadFailed": "Could not load reply materials.",
+    "retry": "Retry",
+    "edit": "Edit",
+    "delete": "Delete",
+    "cancel": "Cancel",
+    "save": "Save",
+    "openFile": "Open file",
+    "addTitle": "New reply material",
+    "editTitle": "Edit reply material",
+    "dialogDesc": "Changes apply everywhere this material is used.",
+    "type": "Type",
+    "name": "Name",
+    "namePlaceholder": "e.g. Price list",
+    "message": "Message",
+    "caption": "Caption (optional)",
+    "chooseFile": "Choose a file",
+    "replaceFile": "Replace file",
+    "tooBig": "This file is too big. The limit is {size}.",
+    "uploadFailed": "Upload failed.",
+    "saveFailed": "Could not save.",
+    "savedToast": "Reply material saved",
+    "deletedToast": "Reply material deleted",
+    "deleteFailed": "Could not delete.",
+    "deleteTitle": "Delete reply material",
+    "deleteDesc": "This permanently removes {name}.",
+    "kinds": {
+      "text": "Text",
+      "document": "Document",
+      "image": "Image",
+      "video": "Video",
+      "sticker": "Sticker"
+    },
+    "fileHints": {
+      "document": "PDF, Word, Excel, PowerPoint or text, up to 16 MB.",
+      "image": "JPG or PNG, up to 5 MB.",
+      "video": "MP4 or 3GP, up to 16 MB.",
+      "sticker": "WebP, 512 × 512 pixels. Up to 100 KB, or 500 KB if animated."
+    },
+    "linked": {
+      "chatbots": "Chatbots",
+      "sequences": "Sequences",
+      "attributes": "Contact attributes",
+      "templates": "Templates",
+      "catalog": "Catalog"
+    },
+    "manage": {
+      "chatbots": "Manage chatbots",
+      "sequences": "Manage sequences",
+      "attributes": "Manage contact attributes",
+      "templates": "Manage templates",
+      "catalog": "Manage catalog products"
+    },
+    "linkedHints": {
+      "chatbots": "Start one from a rule with \"Start Chatbot\".",
+      "sequences": "Start one from a rule with \"Start Sequence\".",
+      "attributes": "Fill one in from a rule with \"Update Contact Field\".",
+      "templates": "Send one from a rule, a chatbot or a sequence.",
+      "catalog": "Send products from a rule or a chatbot."
+    },
+    "active": "Active",
+    "inactive": "Not active"
+  },
+  "Routing": {
+    "title": "Routing",
+    "subtitle": "Teams share chats in turn: each new chat goes to whoever has waited longest.",
+    "add": "Add team",
+    "empty": "No teams yet. Add one to share chats between agents.",
+    "noMembers": "No members, so chats cannot be assigned.",
+    "leftAccount": "Former member",
+    "addTitle": "New team",
+    "editTitle": "Edit team",
+    "dialogDesc": "Use the team in a rule's Assign Conversation action or in Default Actions.",
+    "name": "Team name",
+    "namePlaceholder": "e.g. Admissions",
+    "members": "Members",
+    "viewerSkipped": "Viewer, skipped",
+    "loadFailed": "Could not load teams.",
+    "retry": "Retry",
+    "edit": "Edit",
+    "delete": "Delete",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saveFailed": "Could not save.",
+    "savedToast": "Team saved",
+    "deletedToast": "Team deleted",
+    "deleteFailed": "Could not delete.",
+    "deleteTitle": "Delete team",
+    "deleteDesc": "This removes {name}. Chats already assigned stay with their agents."
+  },
+  "DefaultActions": {
+    "title": "Default Actions",
+    "subtitle": "What happens when no rule, chatbot or AI agent has answered.",
+    "readOnly": "Only admins can change these settings.",
+    "channel": "Channel",
+    "orderHint": "Each message gets at most one of these replies, the first that applies from the top.",
+    "loadFailed": "Could not load the settings.",
+    "retry": "Retry",
+    "saveFailed": "Could not save.",
+    "savedToast": "Default actions saved",
+    "save": "Save",
+    "discard": "Discard",
+    "unsaved": "You have unsaved changes",
+    "hoursTitle": "Working hours",
+    "hoursHint": "Used by the off-hours, no-agent-online and waiting replies on every channel.",
+    "timezone": "Timezone",
+    "closed": "Closed",
+    "opens": "opens",
+    "closes": "closes",
+    "addRange": "Add hours",
+    "removeRange": "Remove hours",
+    "copyToOpen": "Copy to all open days",
+    "days": {
+      "mon": "Monday",
+      "tue": "Tuesday",
+      "wed": "Wednesday",
+      "thu": "Thursday",
+      "fri": "Friday",
+      "sat": "Saturday",
+      "sun": "Sunday"
+    },
+    "waitAtLeast": "After waiting",
+    "minutes": "minutes",
+    "alwaysOffHours": "Send even when a rule, chatbot or AI agent has replied",
+    "needsHours": "Set your working hours above to use this reply.",
+    "keepAssignee": "Keep the last agent. Off: the chat goes back to the bots.",
+    "selectTeam": "Select a team…",
+    "createTeam": "Create a team in Routing",
+    "actions": {
+      "off_hours": {
+        "title": "Outside working hours",
+        "hint": "Sent at most once every 4 hours per chat."
+      },
+      "no_agent_online": {
+        "title": "No agent online during working hours",
+        "hint": "Sent at most once every 4 hours per chat."
+      },
+      "welcome": {
+        "title": "Welcome message",
+        "hint": "For a contact's first message when no keyword matched."
+      },
+      "waiting": {
+        "title": "Still waiting for a reply",
+        "hint": "When a contact waits longer than this without any reply. During working hours only."
+      },
+      "fallback": {
+        "title": "Fallback message",
+        "hint": "When nothing matched and no agent is assigned to the chat."
+      },
+      "window_closing": {
+        "title": "24 hours almost up",
+        "hint": "Sent 23 hours after the last message if no agent replied and the chat is not closed."
+      },
+      "reopen": {
+        "title": "Reopen closed chats",
+        "hint": "When a contact writes back to a closed chat."
+      },
+      "route_new": {
+        "title": "Assign chats to a team, in turn",
+        "hint": "For unassigned chats that no chatbot or AI agent is handling."
+      }
+    }
+  },
+  "AiAgents": {
+    "title": "AI Agents",
+    "description": "Assistants that answer customers from your own knowledge. A rule or a chatbot starts them.",
+    "tabAgents": "Agents",
+    "create": "Create agent",
+    "search": "Search agents",
+    "emptyTitle": "No AI support agents yet",
+    "emptyDesc": "Create an agent for each topic, such as fees or admissions, and give it the documents and webpages it should answer from.",
+    "noMatch": "No agent matches \"{query}\".",
+    "noDescription": "No description",
+    "on": "On",
+    "off": "Off",
+    "languageAuto": "Customer's language",
+    "documentCount": "{count, plural, =0 {No documents} one {# document} other {# documents}}",
+    "switchLabel": "Turn {name} on or off",
+    "editLabel": "Edit {name}",
+    "deleteLabel": "Delete {name}",
+    "turnedOn": "{name} is on",
+    "turnedOff": "{name} is off",
+    "deleted": "Agent deleted",
+    "deleteConfirm": "Delete \"{name}\" and its documents? This can't be undone.",
+    "saveError": "Couldn't save the change. Try again.",
+    "loadError": "Couldn't load the agents.",
+    "retry": "Try again",
+    "pagination": "Pages",
+    "pageOf": "Page {page} of {pages}",
+    "previous": "Previous page",
+    "next": "Next page",
+    "editor": {
+      "newTitle": "New AI support agent",
+      "back": "Back to agents",
+      "missing": "This agent doesn't exist any more.",
+      "loadError": "Couldn't load this agent.",
+      "on": "On",
+      "off": "Off",
+      "switchLabel": "Agent on or off",
+      "nowOn": "The agent is on",
+      "nowOff": "The agent is off",
+      "aiNotReady": "AI isn't switched on for this account yet, so agents can't answer customers.",
+      "openSetup": "Open setup",
+      "stepDetails": "Details",
+      "stepKnowledge": "Knowledge",
+      "name": "Agent name",
+      "namePlaceholder": "e.g. Fees and admissions",
+      "description": "Description (optional)",
+      "descriptionPlaceholder": "What is this agent for?",
+      "descriptionHint": "Only your team sees this.",
+      "language": "Reply language",
+      "languageAuto": "Same as the customer",
+      "instructions": "Instructions (optional)",
+      "instructionsPlaceholder": "e.g. Always ask which course they want before quoting a fee.",
+      "instructionsHint": "How to answer and when to pass the chat to a person. Added to the business context in Setup.",
+      "save": "Save",
+      "saved": "Agent saved",
+      "saveError": "Couldn't save the agent. Try again.",
+      "continue": "Continue",
+      "startsTitle": "What starts this agent",
+      "startedBy": "Started by {names}.",
+      "notStarted": "Nothing yet. Add the action \"Start AI agent\" to a rule, or the AI step to a chatbot.",
+      "manageRules": "Manage rules"
+    },
+    "knowledge": {
+      "changeNote": "Changes apply to the next reply, also in chats already running.",
+      "tabs": {
+        "file": "Documents",
+        "webpage": "Webpage",
+        "text": "Text"
+      },
+      "dropFiles": "Choose files or drop them here",
+      "fileHint": "PDF, TXT, MD or CSV, up to {mb} MB each",
+      "reading": "Reading {name}…",
+      "tooLarge": "must be {mb} MB or smaller",
+      "urlLabel": "Web address",
+      "urlHint": "Reads this one public page. Refresh it in the list after the page changes.",
+      "addPage": "Add page",
+      "titlePlaceholder": "Title, e.g. Refund policy",
+      "contentPlaceholder": "Paste or write what the agent should know",
+      "addText": "Add text",
+      "added": "Added {name}",
+      "error": "Something went wrong. Try again.",
+      "listTitle": "What this agent knows",
+      "loadError": "Couldn't load the documents.",
+      "retry": "Try again",
+      "empty": "Nothing yet. The agent also uses the shared documents from Setup.",
+      "updated": "Updated {date}",
+      "open": "Open {name}",
+      "refresh": "Refresh {name}",
+      "refreshHint": "Read the page again",
+      "refreshed": "Page refreshed",
+      "delete": "Delete {name}",
+      "deleted": "Deleted",
+      "deleteConfirm": "Delete \"{name}\"? The agent stops using it."
+    }
+  },
+  "TemplateFields": {
+    "template": "Template",
+    "choose": "Choose a template…",
+    "notApproved": "{name} (no longer approved)",
+    "none": "There are no approved templates yet. Add one under Settings → Templates.",
+    "media": {
+      "image": "Image header",
+      "video": "Video header",
+      "document": "Document header"
+    },
+    "value": "Value for {name}",
+    "buttonValue": "End of the link for the button \"{name}\"",
+    "hint": "Use {example} to fill in the contact's own details."
+  },
+  "Sequences": {
+    "list": {
+      "title": "Sequences",
+      "description": "Send a series of messages over hours or days, automatically.",
+      "create": "Create sequence",
+      "search": "Search sequences",
+      "noMatch": "No sequence matches \"{query}\".",
+      "loadError": "Couldn't load the sequences.",
+      "retry": "Try again",
+      "emptyTitle": "No sequences yet",
+      "emptyDesc": "Follow up with new enquiries, remind people about a batch or share a course step by step. A rule can add contacts, or you can add everyone with a tag.",
+      "on": "On",
+      "off": "Off",
+      "numbers": {
+        "steps": "Messages",
+        "active": "Active",
+        "completed": "Completed",
+        "stopped": "Stopped",
+        "sent": "Sent"
+      },
+      "deleteLabel": "Delete {name}",
+      "deleteConfirm": "Delete \"{name}\" and its history?",
+      "deleteActiveConfirm": "Delete \"{name}\" and its history? {count, plural, one {# contact is} other {# contacts are}} still in it and won't get the remaining messages.",
+      "deleteError": "Couldn't delete the sequence.",
+      "deleted": "Sequence deleted",
+      "createTitle": "New sequence",
+      "createDesc": "Only your team sees the name.",
+      "namePlaceholder": "e.g. New enquiry follow-up",
+      "nameLabel": "Sequence name",
+      "createError": "Couldn't create the sequence.",
+      "cancel": "Cancel"
+    },
+    "editor": {
+      "back": "Back to sequences",
+      "missing": "This sequence doesn't exist any more.",
+      "loadError": "Couldn't load this sequence.",
+      "name": "Sequence name",
+      "on": "On",
+      "off": "Off",
+      "switchLabel": "Sequence on or off",
+      "nowOn": "The sequence is on",
+      "nowOff": "The sequence is off. Nobody gets messages until you turn it on again.",
+      "save": "Save",
+      "saved": "Sequence saved",
+      "saveError": "Couldn't save the sequence. Try again.",
+      "badWait": "Message {n}: enter a whole number, up to 365 days.",
+      "startedBy": "Used by the rules {names}.",
+      "notStarted": "No rule uses this sequence yet. Add the action \"Start sequence\" to a rule, or add contacts by tag.",
+      "manageRules": "Manage rules",
+      "tabs": {
+        "messages": "Messages",
+        "contacts": "Contacts"
+      },
+      "stopOnReply": "Stop when the contact replies",
+      "stopOnReplyHint": "Any message from them ends the sequence, so nobody is chased after answering.",
+      "hours": "Send only at certain hours",
+      "hoursHint": "A message due outside these hours waits until they start.",
+      "from": "From",
+      "to": "To",
+      "timezone": "Time zone",
+      "waitFirst": "After joining, wait",
+      "waitNext": "Then wait",
+      "waitAmount": "Wait before message {n}",
+      "waitUnit": "Unit for message {n}",
+      "units": {
+        "minutes": "minutes",
+        "hours": "hours",
+        "days": "days"
+      },
+      "kind": "Kind of message {n}",
+      "kinds": {
+        "send_template": "Template",
+        "send_message": "Text message",
+        "send_material": "Reply material"
+      },
+      "stepNumbers": "{sent} sent · {skipped} skipped · {failed} failed",
+      "moveUp": "Move message {n} up",
+      "moveDown": "Move message {n} down",
+      "remove": "Remove message {n}",
+      "messagePlaceholder": "Write the message",
+      "messageLabel": "Text of message {n}",
+      "nameHint": "Use {example} to fill in the contact's name.",
+      "lateWarning": "This goes out a day or more after the contact joined. WhatsApp only allows a template by then unless they wrote in the last 24 hours. Otherwise this message is skipped.",
+      "noSteps": "No messages yet.",
+      "addStep": "Add message"
+    },
+    "contacts": {
+      "filter": "Show",
+      "status": {
+        "all": "Everyone",
+        "active": "Active",
+        "completed": "Completed",
+        "stopped": "Stopped"
+      },
+      "tag": "Tag",
+      "chooseTag": "Choose a tag",
+      "add": "Add contacts",
+      "addConfirm": "Add every contact with the tag \"{name}\"? They start getting messages.",
+      "added": "{count, plural, =0 {Nobody new to add} one {# contact added} other {# contacts added}}",
+      "turnOnFirst": "Turn the sequence on to add contacts.",
+      "error": "Something went wrong. Try again.",
+      "loadError": "Couldn't load the contacts.",
+      "retry": "Try again",
+      "empty": "Nobody here yet.",
+      "noName": "No name",
+      "since": "joined {date}",
+      "next": "Next message {date}",
+      "reason": {
+        "replied": "They replied",
+        "opted_out": "Opted out of campaigns",
+        "manual": "Taken out by your team",
+        "rule": "Stopped by a rule"
+      },
+      "last": {
+        "skipped": "Last message skipped",
+        "failed": "Last message failed"
+      },
+      "takeOut": "Take out",
+      "takenOut": "Taken out of the sequence",
+      "pages": "Pages",
+      "pageOf": "Page {page} of {pages}",
+      "previous": "Previous page",
+      "nextPage": "Next page"
+    }
+  },
+  "CatalogFields": {
+    "what": "What to send",
+    "modes": {
+      "catalog": "Whole catalog",
+      "products": "Chosen products"
+    },
+    "header_text": "Heading above the products",
+    "text": "Message",
+    "footer_text": "Small text (optional)",
+    "products": "Products ({count} of {max})",
+    "noProducts": "No products yet. Add them in Settings first.",
+    "noCatalogId": "WhatsApp also needs your catalog ID. Add it in Settings.",
+    "search": "Search products",
+    "noMatch": "No product matches.",
+    "manage": "Manage catalog products",
+    "removed": "Removed product ({id})",
+    "hint": "Needs a catalog connected to your WhatsApp number, and a message from the customer in the last 24 hours."
+  },
+  "WhatsAppForms": {
+    "title": "WhatsApp Flows",
+    "description": "Forms your customers fill in without leaving WhatsApp.",
+    "create": "Create Flow",
+    "sync": "Sync with WhatsApp",
+    "syncHint": "Lists Flows made in WhatsApp Manager or another tool",
+    "synced": "{added} added, {updated} updated",
+    "search": "Search WhatsApp Flows",
+    "noMatch": "No WhatsApp Flow matches \"{query}\".",
+    "loadError": "Couldn't load this.",
+    "retry": "Try again",
+    "error": "Something went wrong. Try again.",
+    "emptyTitle": "No WhatsApp Flows yet",
+    "emptyDesc": "Collect enquiries, bookings or feedback in a form. Send it from a chatbot, and every answer lands here.",
+    "madeElsewhere": "made outside this CRM",
+    "numbers": {
+      "triggered": "Triggered",
+      "completed": "Completed",
+      "responses": "Responses"
+    },
+    "status": {
+      "draft": "Draft",
+      "published": "Published",
+      "retired": "Retired"
+    },
+    "categories": {
+      "LEAD_GENERATION": "Lead generation",
+      "APPOINTMENT_BOOKING": "Appointment booking",
+      "SURVEY": "Survey",
+      "CONTACT_US": "Contact us",
+      "CUSTOMER_SUPPORT": "Customer support",
+      "SIGN_UP": "Sign up",
+      "SIGN_IN": "Sign in",
+      "OTHER": "Other"
+    },
+    "duplicate": "Duplicate",
+    "duplicateLabel": "Duplicate {name}",
+    "duplicated": "Copied as a draft",
+    "deleteLabel": "Delete {name}",
+    "deleted": "WhatsApp Flow deleted",
+    "deleteConfirm": "Delete \"{name}\"{count, plural, =0 {} one { and its # response} other { and its # responses}}? This can't be undone.",
+    "deletePublishedConfirm": "Delete \"{name}\"{count, plural, =0 {} one { and its # response} other { and its # responses}}? It is also retired at WhatsApp, so forms already sent stop opening. This can't be undone.",
+    "createTitle": "New WhatsApp Flow",
+    "createDesc": "WhatsApp shows neither the name nor the category to customers.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Course enquiry",
+    "category": "Category",
+    "cancel": "Cancel",
+    "missing": "This WhatsApp Flow doesn't exist any more.",
+    "back": "Back to WhatsApp Flows",
+    "save": "Save",
+    "saved": "Saved",
+    "publish": "Publish",
+    "published": "Published. You can now send it from a chatbot.",
+    "publishConfirm": "Publish this to WhatsApp? After that it can't be changed, only duplicated.",
+    "fixFirst": "Fix the marked problems first.",
+    "retire": "Retire",
+    "retired": "Retired",
+    "retireConfirm": "Retire this WhatsApp Flow? It can't be sent any more and forms already sent stop opening. Responses stay.",
+    "duplicateToEdit": "Duplicate to edit",
+    "draftHint": "A draft can be changed freely. Publish it to use it in a chatbot.",
+    "publishedHint": "Not used yet. Add the step \"WhatsApp Flow\" to a chatbot to send it.",
+    "retiredHint": "Retired: it can't be sent any more.",
+    "usedBy": "Sent by: {names}",
+    "externalHint": "This one was made outside this CRM, so its questions are edited there. You can still send it and see its responses.",
+    "tabs": {
+      "questions": "Questions",
+      "responses": "Responses"
+    },
+    "screen": "Screen",
+    "addScreen": "Add screen",
+    "screenTitle": "Screen title",
+    "screenTitlePlaceholder": "e.g. Your details",
+    "screenButton": "Button at the bottom",
+    "continuePlaceholder": "Continue",
+    "submitPlaceholder": "Submit",
+    "screenEarlier": "Move screen earlier",
+    "screenLater": "Move screen later",
+    "removeScreen": "Remove screen",
+    "removeScreenConfirm": "Remove this screen and its questions?",
+    "addField": "Add to this screen",
+    "fieldsFull": "A screen holds at most {max} items. Add another screen for more.",
+    "fieldType": "Kind of item {n}",
+    "fieldUp": "Move item {n} up",
+    "fieldDown": "Move item {n} down",
+    "fieldRemove": "Remove item {n}",
+    "fieldLabel": "Question",
+    "fieldText": "Text",
+    "fieldHelp": "Hint below it (optional)",
+    "fieldOptions": "Options, one per line (up to {count}, {max} characters each)",
+    "fieldRequired": "Must be answered",
+    "fieldTypes": {
+      "text": "Short answer",
+      "paragraph": "Long answer",
+      "email": "E-mail",
+      "phone": "Phone number",
+      "number": "Number",
+      "date": "Date",
+      "dropdown": "Dropdown",
+      "radio": "Choose one",
+      "checkbox": "Choose several",
+      "consent": "Tick to agree",
+      "heading": "Heading",
+      "note": "Text"
+    },
+    "preview": "Preview",
+    "previewEmpty": "Add a question to see it here.",
+    "optional": "optional",
+    "problems": {
+      "noScreens": "Add a screen.",
+      "title": "Give the screen a title.",
+      "button": "Write the text of the button.",
+      "noQuestions": "Ask at least one question.",
+      "empty": "Add at least one item to this screen.",
+      "label": "Write the text.",
+      "labelLong": "Too long for WhatsApp: at most {max} characters. Put longer explanations in a \"Text\" item above.",
+      "options": "Add at least one option.",
+      "optionBlank": "One of the options is empty.",
+      "optionLong": "One of the options is longer than {max} characters.",
+      "optionTwice": "Two options are the same.",
+      "symbols": "WhatsApp doesn't allow \"$'{'\" here, or a text that starts with a backtick."
+    },
+    "responses": {
+      "search": "Search name, phone or answer",
+      "from": "From",
+      "to": "To",
+      "columns": "Edit columns",
+      "export": "Export",
+      "exportError": "Couldn't export the responses.",
+      "exportCut": "Only the newest {max, number} responses were exported. Choose a shorter period for the rest.",
+      "loadError": "Couldn't load the responses.",
+      "retry": "Try again",
+      "empty": "No responses yet.",
+      "noMatch": "No response matches.",
+      "contact": "Contact",
+      "phone": "Phone",
+      "date": "Received",
+      "noName": "Unknown",
+      "pages": "Pages",
+      "total": "{count} {count, plural, =1 {response} other {responses}}",
+      "pageOf": "Page {page} of {pages}",
+      "previous": "Previous page",
+      "nextPage": "Next page"
     }
   }
 }

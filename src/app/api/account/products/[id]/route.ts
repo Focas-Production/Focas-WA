@@ -38,6 +38,7 @@ export async function PATCH(
     const body = (await request.json().catch(() => null)) as {
       name?: unknown;
       image_url?: unknown;
+      catalog_id?: unknown;
     } | null;
 
     const patch: Record<string, string | null> = {};
@@ -68,6 +69,16 @@ export async function PATCH(
         );
       }
       patch.image_url = url ? url.slice(0, 2000) : null;
+    }
+    if (body && 'catalog_id' in body) {
+      const id = typeof body.catalog_id === 'string' ? body.catalog_id.trim() : '';
+      if (id && !/^\d{5,30}$/.test(id)) {
+        return NextResponse.json(
+          { error: 'The catalog ID is a long number' },
+          { status: 400 }
+        );
+      }
+      patch.catalog_id = id || null;
     }
     if (Object.keys(patch).length === 0) {
       return NextResponse.json(

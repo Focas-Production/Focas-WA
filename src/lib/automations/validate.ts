@@ -1,6 +1,9 @@
 import type { AutomationTriggerType } from '@/types'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
+import { catalogProblems } from '@/lib/whatsapp/catalog'
 import { isValidTimeZone } from '@/lib/automations/time-of-day'
+import { KEYWORD_MATCH_TYPES } from '@/lib/automations/keyword-match'
+import { nextRun, parseSchedule } from '@/lib/automations/schedule'
 
 // ------------------------------------------------------------
 // Pre-flight config validation for automations about to be activated.
@@ -74,6 +77,40 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       if (!nonEmpty(c.template_name)) {
         issues.push({ path: `${path}.template_name`, message: 'template name is required' })
       }
+      for (const [key, value] of Object.entries((c.variables ?? {}) as Record<string, unknown>)) {
+        if (!nonEmpty(value)) {
+          issues.push({
+            path: `${path}.variables.${key}`,
+            message: `fill in the template value {{${key}}}`,
+          })
+        }
+      }
+      break
+    case 'send_catalog':
+      for (const p of catalogProblems(c)) {
+        issues.push({ path: `${path}.${p.field}`, message: p.message })
+      }
+      break
+    case 'send_material':
+      if (!nonEmpty(c.material_id)) {
+        issues.push({ path: `${path}.material_id`, message: 'choose a reply material' })
+      }
+      break
+    case 'start_flow':
+      if (!nonEmpty(c.flow_id)) {
+        issues.push({ path: `${path}.flow_id`, message: 'choose a chatbot' })
+      }
+      break
+    case 'start_sequence':
+      if (!nonEmpty(c.sequence_id)) {
+        issues.push({ path: `${path}.sequence_id`, message: 'choose a sequence' })
+      }
+      break
+    case 'stop_sequence':
+      // No sequence chosen means all of them.
+      break
+    case 'start_ai':
+      // No config required.
       break
     case 'add_tag':
     case 'remove_tag':
@@ -87,6 +124,9 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
           path: `${path}.agent_id`,
           message: 'agent is required when mode is "specific"',
         })
+      }
+      if (c.mode === 'team' && !nonEmpty(c.team_id)) {
+        issues.push({ path: `${path}.team_id`, message: 'choose a team' })
       }
       break
     case 'update_contact_field':
@@ -120,15 +160,7 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       }
       break
     case 'condition':
-      if (!nonEmpty(c.subject)) {
-        issues.push({ path: `${path}.subject`, message: 'condition subject is required' })
-      }
-      if (!nonEmpty(c.operand)) {
-        issues.push({ path: `${path}.operand`, message: 'condition operand is required' })
-      }
-      if (nonEmpty(c.timezone) && !isValidTimeZone(String(c.timezone))) {
-        issues.push({ path: `${path}.timezone`, message: 'condition timezone is not a valid timezone' })
-      }
+      validateCondition(c, path, issues)
       break
     case 'send_webhook':
       if (!nonEmpty(c.url)) {
@@ -155,6 +187,57 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
   }
 }
 
+/** Shared by condition steps and the trigger's "continue only if" block. */
+function validateCondition(
+  c: Record<string, unknown>,
+  path: string,
+  issues: ValidationIssue[],
+): void {
+  if (!nonEmpty(c.subject)) {
+    issues.push({ path: `${path}.subject`, message: 'condition subject is required' })
+    // Still report the operand, so one save lists everything missing.
+  }
+  if (c.subject === 'keyword') {
+    issues.push(...validateKeywords(c, path))
+    return
+  }
+  if (c.subject === 'message_content') {
+    // An empty value is "contained" in every message.
+    if (!nonEmpty(c.value)) {
+      issues.push({ path: `${path}.value`, message: 'text to look for is required' })
+    }
+    return
+  }
+  if (!nonEmpty(c.operand)) {
+    issues.push({ path: `${path}.operand`, message: 'condition operand is required' })
+  }
+  if (nonEmpty(c.timezone) && !isValidTimeZone(String(c.timezone))) {
+    issues.push({ path: `${path}.timezone`, message: 'condition timezone is not a valid timezone' })
+  }
+}
+
+function validateKeywords(cfg: Record<string, unknown>, path: string): ValidationIssue[] {
+  const issues: ValidationIssue[] = []
+  const k = cfg.keywords
+  if (!Array.isArray(k) || k.length === 0) {
+    issues.push({ path: `${path}.keywords`, message: 'at least one keyword is required' })
+  } else if (k.some((v) => typeof v !== 'string' || v.trim() === '')) {
+    issues.push({ path: `${path}.keywords`, message: 'keywords cannot be empty strings' })
+  }
+  // A missing match_type means "contains" at runtime, so only an explicit
+  // unrecognised value is invalid.
+  if (
+    cfg.match_type != null &&
+    !(KEYWORD_MATCH_TYPES as readonly unknown[]).includes(cfg.match_type)
+  ) {
+    issues.push({
+      path: `${path}.match_type`,
+      message: 'match type must be "contains", "exact" or "fuzzy"',
+    })
+  }
+  return issues
+}
+
 export function validateTriggerForActivation(
   triggerType: AutomationTriggerType | string,
   triggerConfig: unknown,
@@ -163,27 +246,23 @@ export function validateTriggerForActivation(
   const cfg = (triggerConfig ?? {}) as Record<string, unknown>
 
   if (triggerType === 'keyword_match') {
-    const k = cfg.keywords
-    if (!Array.isArray(k) || k.length === 0) {
-      issues.push({ path: 'trigger.keywords', message: 'at least one keyword is required' })
-    } else if (k.some((v) => typeof v !== 'string' || v.trim() === '')) {
-      issues.push({ path: 'trigger.keywords', message: 'keywords cannot be empty strings' })
-    }
-    // A missing match_type defaults to "contains" at runtime (see
-    // automations/engine.ts and flows/engine.ts, which both read
-    // `match_type ?? "contains"`), so only an explicit, unrecognised
-    // value is invalid here. This keeps activation validation in step
-    // with the engine and with the builder's "Contains" default — an
-    // automation that shows the default in the UI must not be rejected.
-    if (cfg.match_type != null && cfg.match_type !== 'exact' && cfg.match_type !== 'contains') {
-      issues.push({
-        path: 'trigger.match_type',
-        message: 'match type must be "exact" or "contains"',
-      })
-    }
+    issues.push(...validateKeywords(cfg, 'trigger'))
   } else if (triggerType === 'time_based') {
     if (!nonEmpty(cfg.schedule)) {
       issues.push({ path: 'trigger.schedule', message: 'schedule is required' })
+    } else if (!parseSchedule(String(cfg.schedule))) {
+      issues.push({
+        path: 'trigger.schedule',
+        message: 'schedule must be a time (HH:mm) or a cron expression',
+      })
+    } else if (!nonEmpty(cfg.timezone) || !isValidTimeZone(String(cfg.timezone))) {
+      issues.push({ path: 'trigger.timezone', message: 'choose a timezone' })
+    } else if (!nextRun(String(cfg.schedule), String(cfg.timezone), new Date())) {
+      issues.push({ path: 'trigger.schedule', message: 'this schedule never comes round' })
+    }
+    // Every action works on a contact, so a schedule needs an audience.
+    if (!nonEmpty(cfg.audience_tag_id)) {
+      issues.push({ path: 'trigger.audience_tag_id', message: 'choose which contacts to run for' })
     }
   } else if (triggerType === 'tag_added') {
     if (!nonEmpty(cfg.tag_id)) {
@@ -201,6 +280,23 @@ export function validateTriggerForActivation(
         path: 'trigger.reply_ids',
         message: 'reply ids cannot be empty strings',
       })
+    }
+  }
+
+  const filters = cfg.filters
+  if (filters != null) {
+    if (!Array.isArray(filters) || filters.some((g) => !Array.isArray(g))) {
+      issues.push({ path: 'trigger.filters', message: 'filters are malformed' })
+    } else {
+      filters.forEach((group: unknown[], gi) =>
+        group.forEach((condition, ci) =>
+          validateCondition(
+            (condition ?? {}) as Record<string, unknown>,
+            `trigger.filters[${gi}][${ci}]`,
+            issues,
+          ),
+        ),
+      )
     }
   }
 

@@ -1,4 +1,6 @@
 import { sendTextMessage, sendTemplateMessage } from '@/lib/whatsapp/meta-api'
+import type { MessageTemplate } from '@/types'
+import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder'
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
 import {
   engineSendInteractiveButtons,
@@ -11,6 +13,8 @@ import {
   phoneVariants,
   isRecipientNotAllowedError,
 } from '@/lib/whatsapp/phone-utils'
+import { resolveStoredValues } from '@/lib/whatsapp/template-fields'
+import { isMessageTemplate } from '@/lib/whatsapp/template-row-guard'
 import { supabaseAdmin } from './admin-client'
 import {
   canReceiveAutomationTemplate,
@@ -57,7 +61,8 @@ interface SendTemplateArgs {
   contactId: string
   templateName: string
   language?: string
-  params?: string[]
+  /** Values by variable name, see lib/whatsapp/template-fields. */
+  variables?: Record<string, string>
   /** Attributes the wallet charge to this automation in usage reports. */
   automationId?: string
 }
@@ -113,6 +118,14 @@ export async function engineSendInteractive(
     footerText: payload.footer,
     sections: payload.sections,
   })
+}
+
+/** "2" before "10", which a plain sort gets wrong. */
+function positionalValues(variables: Record<string, string>): string[] {
+  return Object.keys(variables)
+    .filter((k) => !k.startsWith('button.'))
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    .map((k) => variables[k])
 }
 
 type SendInput =
@@ -175,6 +188,25 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
 
   const accessToken = decrypt(config.access_token)
 
+  // With the template's own definition, its media header, header variable and
+  // link buttons are sent too. Checked before the wallet is charged.
+  let template: MessageTemplate | undefined
+  let messageParams: SendTimeParams | undefined
+  if (input.kind === 'template') {
+    const { data: row, error: rowError } = await db
+      .from('message_templates')
+      .select('*')
+      .eq('account_id', input.accountId)
+      .eq('name', input.templateName)
+      .eq('language', input.language || 'en_US')
+      .maybeSingle()
+    if (rowError) throw new Error(`template lookup failed: ${rowError.message}`)
+    if (isMessageTemplate(row)) {
+      template = row
+      messageParams = resolveStoredValues(row, input.variables ?? {})
+    }
+  }
+
   const attempt = async (phone: string): Promise<string> => {
     if (input.kind === 'template') {
       const r = await sendTemplateMessage({
@@ -183,7 +215,10 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
         to: phone,
         templateName: input.templateName,
         language: input.language,
-        params: input.params,
+        template,
+        messageParams,
+        // Not synced here: body values only, in order.
+        params: template ? undefined : positionalValues(input.variables ?? {}),
       })
       return r.messageId
     }

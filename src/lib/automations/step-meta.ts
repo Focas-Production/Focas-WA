@@ -1,11 +1,15 @@
 import {
+  Bot,
   Briefcase,
   CircleSlash,
   Clock,
   FileText,
   GitBranch,
   Hourglass,
+  Library,
   List,
+  ListPlus,
+  ListX,
   MessageSquare,
   MessageSquarePlus,
   MousePointerClick,
@@ -13,10 +17,12 @@ import {
   Sparkles,
   Tag,
   TagIcon,
+  ShoppingBag,
   TextSearch,
   UserCheck,
   UserPlus,
   Webhook,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -38,6 +44,12 @@ export const STEP_META: Record<AutomationStepType, StepMeta> = {
   send_buttons: { icon: MousePointerClick, group: 'messages' },
   send_list: { icon: List, group: 'messages' },
   send_template: { icon: FileText, group: 'messages' },
+  send_material: { icon: Library, group: 'messages' },
+  send_catalog: { icon: ShoppingBag, group: 'messages' },
+  start_flow: { icon: Workflow, group: 'conversation' },
+  start_ai: { icon: Bot, group: 'conversation' },
+  start_sequence: { icon: ListPlus, group: 'conversation' },
+  stop_sequence: { icon: ListX, group: 'conversation' },
   add_tag: { icon: Tag, group: 'contact' },
   remove_tag: { icon: TagIcon, group: 'contact' },
   update_contact_field: { icon: PencilLine, group: 'contact' },
@@ -51,9 +63,9 @@ export const STEP_META: Record<AutomationStepType, StepMeta> = {
 
 /** Order of groups (and steps within them) in the "add action" picker. */
 export const STEP_GROUPS: { key: StepGroup; steps: AutomationStepType[] }[] = [
-  { key: 'messages', steps: ['send_message', 'send_template', 'send_buttons', 'send_list'] },
+  { key: 'messages', steps: ['send_message', 'send_material', 'send_template', 'send_buttons', 'send_list', 'send_catalog'] },
   { key: 'contact', steps: ['add_tag', 'remove_tag', 'update_contact_field', 'create_deal'] },
-  { key: 'conversation', steps: ['assign_conversation', 'close_conversation'] },
+  { key: 'conversation', steps: ['assign_conversation', 'start_flow', 'start_ai', 'start_sequence', 'stop_sequence', 'close_conversation'] },
   { key: 'flow', steps: ['wait', 'condition'] },
   { key: 'advanced', steps: ['send_webhook'] },
 ]

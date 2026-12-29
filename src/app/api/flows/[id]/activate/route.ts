@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
+import { unusableForms } from '@/lib/forms/store'
 import { validateFlowForActivation } from '@/lib/flows/validate'
 
 /**
@@ -70,7 +71,7 @@ export async function POST(
     const [{ data: flow }, { data: nodes }] = await Promise.all([
       admin
         .from('flows')
-        .select('name, trigger_type, trigger_config, entry_node_id')
+        .select('account_id, name, trigger_type, trigger_config, entry_node_id')
         .eq('id', id)
         .maybeSingle(),
       admin
@@ -94,11 +95,20 @@ export async function POST(
         config: Record<string, unknown>
       }>,
     )
+    issues.push(
+      ...(await unusableForms(admin, (flow as { account_id: string }).account_id, (nodes ?? []) as { node_key: string; node_type: string; config: Record<string, unknown> }[])).map((node_key) => ({
+          severity: 'error' as const,
+          scope: 'node' as const,
+          node_key,
+          field: 'form_id',
+          message: 'This WhatsApp Flow is not published. Publish it or choose another.',
+        })),
+    )
     const blockers = issues.filter((i) => i.severity === 'error')
     if (blockers.length > 0) {
       return NextResponse.json(
         {
-          error: 'Cannot activate flow — fix the issues below first.',
+          error: 'The chatbot can\'t be activated yet. Fix the issues below first.',
           issues,
         },
         { status: 422 },

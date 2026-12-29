@@ -60,7 +60,9 @@ import {
   positionAfter,
   resolveEntryNodeId,
 } from "@/lib/flows/steps";
-import type { FlowNodeRow, FlowRow } from "@/lib/flows/types";
+import { resolveFallbackPolicy } from "@/lib/flows/fallback";
+import type { FlowFallbackPolicy, FlowNodeRow, FlowRow } from "@/lib/flows/types";
+import { useStepOptions } from "./step-options";
 import {
   NODE_META,
   slugify,
@@ -80,6 +82,7 @@ export interface BuilderState {
   trigger_config: Record<string, unknown>;
   entry_node_id: string | null;
   status: FlowRow["status"];
+  fallback_policy: FlowFallbackPolicy;
   nodes: BuilderNode[];
 }
 
@@ -123,7 +126,8 @@ export interface FlowEditorContextValue {
   removeNode: (key: string) => void;
 
   // Actions
-  save: () => Promise<void>;
+  /** Resolves to false when the save was refused. */
+  save: () => Promise<boolean>;
   setStatus: (status: BuilderState["status"]) => Promise<void>;
   deleteFlow: () => Promise<void>;
 
@@ -202,6 +206,52 @@ export function defaultConfigFor(type: NodeType): Record<string, unknown> {
       };
     case "set_tag":
       return { mode: "add", tag_id: "", next_node_key: "" };
+    case "send_template":
+      return { template_name: "", language: "", variables: {}, next_node_key: "" };
+    case "send_cta_url":
+      return { text: "", button_text: "", url: "", next_node_key: "" };
+    case "send_form":
+      return { form_id: "", text: "", button_text: "", next_node_key: "", default_next: "" };
+    case "send_catalog":
+      return { mode: "catalog", text: "", products: [], next_node_key: "" };
+    case "collect_utm":
+      return { next_node_key: "" };
+    case "google_sheet":
+      return {
+        operation: "append",
+        spreadsheet: "",
+        sheet: "",
+        values: [{ column: "", value: "" }],
+        match_column: "",
+        match_value: "",
+        save: [],
+        next_node_key: "",
+        error_next: "",
+      };
+    case "update_contact":
+      return { field: "name", value: "", next_node_key: "" };
+    case "assign":
+      return { mode: "team", team_id: "", agent_id: "", next_node_key: "" };
+    case "chat_status":
+      return { status: "open", next_node_key: "" };
+    case "subscription":
+      return { mode: "subscribe", next_node_key: "" };
+    case "webhook":
+      return {
+        method: "POST",
+        url: "",
+        headers: [],
+        body: "",
+        save: [],
+        next_node_key: "",
+        error_next: "",
+      };
+    case "delay":
+      return { amount: 5, unit: "minutes", next_node_key: "" };
+    case "start_flow":
+      return { flow_id: "" };
+    case "ai_handover":
+      return { text: "", ai_agent_id: "" };
     case "handoff":
       return { note: "" };
     case "end":
@@ -286,6 +336,7 @@ export function FlowEditorProvider({
       trigger_config: initialFlow.trigger_config as Record<string, unknown>,
       entry_node_id: resolveEntryNodeId(initialFlow.entry_node_id, nodes),
       status: initialFlow.status,
+      fallback_policy: resolveFallbackPolicy(initialFlow.fallback_policy),
       nodes,
     };
   });
@@ -369,6 +420,10 @@ export function FlowEditorProvider({
 
   // ---- Save (PUT) ----
   const save = useCallback(async () => {
+    if (state.status === "active" && !canActivate) {
+      toast.error(t("fixBeforeSavingLive"));
+      return false;
+    }
     setSaving(true);
     try {
       const res = await fetch(`/api/flows/${initialFlow.id}`, {
@@ -380,6 +435,7 @@ export function FlowEditorProvider({
           trigger_type: state.trigger_type,
           trigger_config: state.trigger_config,
           entry_node_id: state.entry_node_id,
+          fallback_policy: state.fallback_policy,
           nodes: state.nodes,
         }),
       });
@@ -389,13 +445,15 @@ export function FlowEditorProvider({
       }
       setDirty(false);
       toast.success(t("saved"));
+      return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Save failed";
       toast.error(msg);
+      return false;
     } finally {
       setSaving(false);
     }
-  }, [initialFlow.id, state, t]);
+  }, [canActivate, initialFlow.id, state, t]);
 
   // ---- Activate / Pause / Archive ----
   const setStatus = useCallback(
@@ -409,9 +467,7 @@ export function FlowEditorProvider({
         // Always save first so the activation validator sees the
         // latest state — the user shouldn't have to remember "save
         // then activate".
-        if (next === "active") {
-          await save();
-        }
+        if (next === "active" && !(await save())) return;
         const res = await fetch(`/api/flows/${initialFlow.id}/activate`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -449,7 +505,10 @@ export function FlowEditorProvider({
       const res = await fetch(`/api/flows/${initialFlow.id}`, {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error(`Delete failed: ${res.status}`);
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error ?? `Delete failed: ${res.status}`);
+      }
       router.push("/flows");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Delete failed";
@@ -637,12 +696,13 @@ export function useStepLabel(): (node: BuilderNode) => {
   const { stepNumbers } = useFlowEditor();
   const t = useTranslations("Flows.builder");
   const tSummary = useTranslations("Flows.summary");
+  const { names } = useStepOptions();
   return (node) => {
     const number = stepNumbers.get(node.node_key);
     const label = t(`nodes.${node.node_type}.label`);
     return {
       title: number ? `${number}. ${label}` : label,
-      detail: summarizeNode(node, tSummary),
+      detail: summarizeNode(node, tSummary, names),
     };
   };
 }

@@ -67,6 +67,7 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => null)) as {
       retailer_id?: unknown;
       name?: unknown;
+      catalog_id?: unknown;
     } | null;
 
     const retailerId =
@@ -82,12 +83,22 @@ export async function POST(request: Request) {
         ? body.name.trim().slice(0, 200)
         : null;
 
+    const catalogId =
+      typeof body?.catalog_id === 'string' ? body.catalog_id.trim() : '';
+    if (catalogId && !/^\d{5,30}$/.test(catalogId)) {
+      return NextResponse.json(
+        { error: 'The catalog ID is a long number' },
+        { status: 400 }
+      );
+    }
+
     const { data, error } = await ctx.supabase
       .from('catalog_products')
       .insert({
         account_id: ctx.accountId,
         retailer_id: retailerId,
         name,
+        catalog_id: catalogId || null,
       })
       .select(PRODUCT_COLUMNS)
       .single();

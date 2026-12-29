@@ -5,9 +5,8 @@ import {
   toErrorResponse,
 } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
-import { loadEmbeddingsKey } from '@/lib/ai/config'
-import { ingestDocument } from '@/lib/ai/knowledge'
-import { AiError } from '@/lib/ai/types'
+import { indexDocument } from '@/lib/ai/documents'
+import { checkLength, cleanText, SourceError, TITLE_MAX } from '@/lib/ai/sources/text'
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -48,7 +47,7 @@ export async function PATCH(request: Request, { params }: Params) {
     const { id } = await params
     const body = await request.json().catch(() => null)
     const title = typeof body?.title === 'string' ? body.title.trim() : undefined
-    const content = typeof body?.content === 'string' ? body.content.trim() : undefined
+    const content = typeof body?.content === 'string' ? cleanText(body.content) : undefined
     if (title === undefined && content === undefined) {
       return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
     }
@@ -60,8 +59,8 @@ export async function PATCH(request: Request, { params }: Params) {
     }
 
     const update: Record<string, string> = {}
-    if (title !== undefined) update.title = title
-    if (content !== undefined) update.content = content
+    if (title !== undefined) update.title = title.slice(0, TITLE_MAX)
+    if (content !== undefined) update.content = checkLength(content)
 
     const { data: updated, error } = await supabase
       .from('ai_knowledge_documents')
@@ -77,34 +76,15 @@ export async function PATCH(request: Request, { params }: Params) {
     if (!updated) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
     if (content !== undefined) {
-      const { key: embeddingsApiKey, corrupt } = await loadEmbeddingsKey(
-        supabase,
-        accountId,
-      )
-      try {
-        await ingestDocument(supabase, accountId, { embeddingsApiKey }, id, content)
-      } catch (err) {
-        const message = err instanceof AiError ? err.message : 'indexing failed'
-        console.error('[ai/knowledge/[id] PATCH] ingest error:', err)
-        return NextResponse.json(
-          {
-            success: true,
-            warning: `Updated, but semantic indexing failed (${message}). Lexical search still works; use Reindex to retry.`,
-          },
-          { status: 200 },
-        )
-      }
-      if (corrupt) {
-        return NextResponse.json({
-          success: true,
-          warning:
-            'Updated with keyword search only — your embeddings key could not be decrypted (check ENCRYPTION_KEY, then re-enter the key).',
-        })
-      }
+      const warning = await indexDocument(supabase, accountId, id, content)
+      if (warning) return NextResponse.json({ success: true, warning })
     }
 
     return NextResponse.json({ success: true })
   } catch (err) {
+    if (err instanceof SourceError) {
+      return NextResponse.json({ error: err.message }, { status: 422 })
+    }
     return toErrorResponse(err)
   }
 }

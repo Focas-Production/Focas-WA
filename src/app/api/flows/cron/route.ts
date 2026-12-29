@@ -1,10 +1,14 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
+import { wakeDueRuns } from '@/lib/flows/engine'
 import { resolveFallbackPolicy } from '@/lib/flows/fallback'
+import { engineSendText } from '@/lib/flows/meta-send'
+
+const PAGE = 500
 
 /**
- * Sweep abandoned active flow runs.
+ * Continue chatbots whose Time Delay is over, then sweep abandoned runs.
  *
  * Reads each active run's parent-flow `fallback_policy.on_timeout_hours`
  * to compute the staleness cutoff (default 24h), then marks any run
@@ -22,9 +26,8 @@ import { resolveFallbackPolicy } from '@/lib/flows/fallback'
  * URLs so one failing doesn't block the other.
  *
  * Hosting: hit on a schedule (Vercel Cron / GitHub Actions / external
- * pinger). A 5-minute interval is more than enough for a 24h timeout
- * default; once per hour would also be acceptable for low-volume
- * tenants.
+ * pinger). Timeouts can be set in minutes, so every 5 minutes or less.
+ * Time Delays are also handled by `/api/automations/cron`.
  */
 export async function GET(request: Request) {
   const expected = process.env.AUTOMATION_CRON_SECRET
@@ -48,65 +51,86 @@ export async function GET(request: Request) {
   const admin = supabaseAdmin()
   const now = new Date()
 
-  // Pull all currently-active runs along with their parent flow's
-  // fallback_policy. Joined in one query — the small set of active
-  // runs per tenant keeps this cheap.
-  const { data: runs, error } = await admin
-    .from('flow_runs')
-    .select(
-      'id, flow_id, user_id, contact_id, last_advanced_at, flows ( fallback_policy )',
-    )
-    .eq('status', 'active')
-
-  if (error) {
-    console.error('[flows-cron] active-run scan failed:', error.message)
-    return NextResponse.json({ error: error.message }, { status: 500 })
-  }
-  if (!runs?.length) return NextResponse.json({ swept: 0 })
+  const woken = await wakeDueRuns()
 
   type Row = {
     id: string
-    flow_id: string
+    account_id: string
     user_id: string
     contact_id: string | null
+    conversation_id: string | null
     last_advanced_at: string
     flows: { fallback_policy: unknown } | { fallback_policy: unknown }[] | null
   }
 
   let swept = 0
-  for (const r of runs as Row[]) {
-    const flowsField = Array.isArray(r.flows) ? r.flows[0] : r.flows
-    const policy = resolveFallbackPolicy(flowsField?.fallback_policy ?? null)
-    const lastAdvanced = new Date(r.last_advanced_at)
-    const ageHours = (now.getTime() - lastAdvanced.getTime()) / (1000 * 60 * 60)
-    if (ageHours < policy.on_timeout_hours) continue
-
-    // Mark timed_out — guarded by the precondition `status='active'`
-    // so concurrent advance from a late inbound doesn't overwrite a
-    // legitimate update.
-    const { data: updated } = await admin
+  let lastId = '00000000-0000-0000-0000-000000000000'
+  for (;;) {
+    // Runs waiting on a Time Delay are not abandoned. Paged by id, so a
+    // large backlog can't hide runs past the API's row limit.
+    const { data: runs, error } = await admin
       .from('flow_runs')
-      .update({
-        status: 'timed_out',
-        ended_at: now.toISOString(),
-        end_reason: 'stale_sweep',
-      })
-      .eq('id', r.id)
+      .select(
+        'id, account_id, user_id, contact_id, conversation_id, last_advanced_at, flows ( fallback_policy )',
+      )
       .eq('status', 'active')
-      .select('id')
+      .is('wake_at', null)
+      .gt('id', lastId)
+      .order('id', { ascending: true })
+      .limit(PAGE)
+    if (error) {
+      console.error('[flows-cron] active-run scan failed:', error.message)
+      return NextResponse.json({ error: error.message }, { status: 500 })
+    }
+    for (const r of (runs ?? []) as Row[]) {
+      const flowsField = Array.isArray(r.flows) ? r.flows[0] : r.flows
+      const policy = resolveFallbackPolicy(flowsField?.fallback_policy ?? null)
+      const ageHours =
+        (now.getTime() - new Date(r.last_advanced_at).getTime()) / 3_600_000
+      if (ageHours < policy.on_timeout_hours) continue
 
-    if (Array.isArray(updated) && updated.length > 0) {
+      // Guarded by status and last_advanced_at: a reply that arrived while
+      // we were scanning keeps its run.
+      const { data: updated } = await admin
+        .from('flow_runs')
+        .update({
+          status: 'timed_out',
+          ended_at: now.toISOString(),
+          end_reason: 'stale_sweep',
+        })
+        .eq('id', r.id)
+        .eq('status', 'active')
+        .eq('last_advanced_at', r.last_advanced_at)
+        .select('id')
+      if (!updated?.length) continue
+
+      swept += 1
+      let sendError = ''
+      // Past 24 hours WhatsApp refuses anything but a template.
+      if (policy.timeout_message && ageHours < 24 && r.contact_id && r.conversation_id) {
+        await engineSendText({
+          accountId: r.account_id,
+          userId: r.user_id,
+          contactId: r.contact_id,
+          conversationId: r.conversation_id,
+          text: policy.timeout_message,
+        }).catch((err) => {
+          sendError = err instanceof Error ? err.message : String(err)
+        })
+      }
       await admin.from('flow_run_events').insert({
         flow_run_id: r.id,
         event_type: 'timeout',
         payload: {
           age_hours: Math.round(ageHours * 10) / 10,
           policy_hours: policy.on_timeout_hours,
+          ...(sendError ? { reason: sendError } : {}),
         },
       })
-      swept += 1
     }
+    if (!runs || runs.length < PAGE) break
+    lastId = (runs[runs.length - 1] as Row).id
   }
 
-  return NextResponse.json({ swept })
+  return NextResponse.json({ swept, woken })
 }

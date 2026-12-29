@@ -1,5 +1,6 @@
 "use client"
 
+import { CatalogFields, type CatalogProduct } from "@/components/automations/catalog-fields"
 import {
   createContext,
   useContext,
@@ -16,6 +17,7 @@ import {
   ArrowLeft,
   ArrowUp,
   Check,
+  Filter,
   Loader2,
   Pencil,
   Plus,
@@ -42,6 +44,7 @@ import type {
   InteractiveMessagePayload,
   KeywordMatchTriggerConfig,
   MessageTemplate,
+  ReplyMaterial,
   Tag as TagRecord,
 } from "@/types"
 import {
@@ -59,6 +62,13 @@ import {
   TRIGGER_ORDER,
   stepIconClass,
 } from "@/lib/automations/step-meta"
+import { nextRun } from "@/lib/automations/schedule"
+import { fromScheduleForm, toScheduleForm, type ScheduleForm } from "@/lib/automations/schedule-form"
+import { browserTimeZone, timeZoneOptions } from "@/lib/automations/time-zones"
+import { TemplateFields } from "@/components/automations/template-fields"
+import { MaterialSelect } from "@/components/reply-materials/material-select"
+import type { Team } from "@/lib/teams"
+import { KeywordInput } from "./keyword-input"
 import { cn } from "@/lib/utils"
 
 // ------------------------------------------------------------
@@ -85,6 +95,8 @@ export interface BuilderInitial {
 
 /** expandedId sentinel for the "When" (trigger) card. */
 const TRIGGER_CARD_ID = "__trigger__"
+/** … and for the "Only if" (filter) card. */
+const FILTER_CARD_ID = "__filter__"
 
 function cid(): string {
   return (
@@ -132,8 +144,15 @@ function blankConfig(type: AutomationStepType): Record<string, unknown> {
       return { subject: "tag_presence", operand: "", value: "" }
     case "send_webhook":
       return { url: "", headers: {}, body_template: "" }
-    case "close_conversation":
-      return {}
+    case "send_material":
+      return { material_id: "" }
+    case "send_catalog":
+      return { mode: "catalog", text: "", products: [] }
+    case "start_flow":
+      return { flow_id: "" }
+    case "start_sequence":
+    case "stop_sequence":
+      return { sequence_id: "" }
     default:
       return {}
   }
@@ -156,6 +175,26 @@ interface AutomationResources {
   customFields: CustomField[]
   pipelines: PipelineOption[]
   stages: PipelineStageOption[]
+  materials: ReplyMaterial[]
+  addMaterial: (m: ReplyMaterial) => void
+  teams: Team[]
+  flows: FlowOption[]
+  aiAgents: SwitchableOption[]
+  sequences: SwitchableOption[]
+  products: CatalogProduct[]
+}
+
+/** An AI agent or a sequence. */
+interface SwitchableOption {
+  id: string
+  name: string
+  is_active: boolean
+}
+
+interface FlowOption {
+  id: string
+  name: string
+  status: string
 }
 
 interface PipelineOption {
@@ -177,6 +216,13 @@ const ResourcesContext = createContext<AutomationResources>({
   customFields: [],
   pipelines: [],
   stages: [],
+  materials: [],
+  addMaterial: () => {},
+  teams: [],
+  flows: [],
+  aiAgents: [],
+  sequences: [],
+  products: [],
 })
 
 function useResources(): AutomationResources {
@@ -190,6 +236,12 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
   const [customFields, setCustomFields] = useState<CustomField[]>([])
   const [pipelines, setPipelines] = useState<PipelineOption[]>([])
   const [stages, setStages] = useState<PipelineStageOption[]>([])
+  const [materials, setMaterials] = useState<ReplyMaterial[]>([])
+  const [teams, setTeams] = useState<Team[]>([])
+  const [flows, setFlows] = useState<FlowOption[]>([])
+  const [aiAgents, setAiAgents] = useState<SwitchableOption[]>([])
+  const [sequences, setSequences] = useState<SwitchableOption[]>([])
+  const [products, setProducts] = useState<CatalogProduct[]>([])
 
   useEffect(() => {
     let cancelled = false
@@ -200,7 +252,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
     // actually be sent (anything else 400s at send time), matching the
     // broadcast picker.
     void (async () => {
-      const [tagsRes, templatesRes, customFieldsRes, pipelinesRes, stagesRes] =
+      const [tagsRes, templatesRes, customFieldsRes, pipelinesRes, stagesRes, flowsRes, aiAgentsRes, sequencesRes, productsRes] =
         await Promise.all([
           supabase.from("tags").select("*").order("name"),
           supabase
@@ -214,6 +266,10 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
             .from("pipeline_stages")
             .select("id, name, pipeline_id, position")
             .order("position"),
+          supabase.from("flows").select("id, name, status").order("name"),
+          supabase.from("ai_agents").select("id, name, is_active").order("name"),
+          supabase.from("sequences").select("id, name, is_active").order("name"),
+          supabase.from("catalog_products").select("retailer_id, name, catalog_id").order("name"),
         ])
       if (cancelled) return
       setTags((tagsRes.data as TagRecord[] | null) ?? [])
@@ -221,6 +277,10 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
       setCustomFields((customFieldsRes.data as CustomField[] | null) ?? [])
       setPipelines((pipelinesRes.data as PipelineOption[] | null) ?? [])
       setStages((stagesRes.data as PipelineStageOption[] | null) ?? [])
+      setFlows((flowsRes.data as FlowOption[] | null) ?? [])
+      setAiAgents((aiAgentsRes.data as SwitchableOption[] | null) ?? [])
+      setProducts((productsRes.data as CatalogProduct[] | null) ?? [])
+      setSequences((sequencesRes.data as SwitchableOption[] | null) ?? [])
     })()
 
     // Members go through the API so we inherit its email-visibility
@@ -237,6 +297,21 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
       }
     })()
 
+    void (async () => {
+      try {
+        const [materialsRes, teamsRes] = await Promise.all([
+          fetch("/api/reply-materials", { cache: "no-store" }),
+          fetch("/api/teams", { cache: "no-store" }),
+        ])
+        const [m, tm] = await Promise.all([materialsRes.json(), teamsRes.json()])
+        if (cancelled) return
+        if (materialsRes.ok) setMaterials(m.materials)
+        if (teamsRes.ok) setTeams(tm.teams)
+      } catch {
+        // The pickers show an empty list; everything else still works.
+      }
+    })()
+
     return () => {
       cancelled = true
     }
@@ -244,7 +319,21 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
 
   return (
     <ResourcesContext.Provider
-      value={{ tags, members, templates, customFields, pipelines, stages }}
+      value={{
+        tags,
+        members,
+        templates,
+        customFields,
+        pipelines,
+        stages,
+        materials,
+        addMaterial: (m) => setMaterials((prev) => [m, ...prev]),
+        teams,
+        flows,
+        aiAgents,
+        sequences,
+        products,
+      }}
     >
       {children}
     </ResourcesContext.Provider>
@@ -487,84 +576,6 @@ function DealPipelineFields({
   )
 }
 
-/** Template dropdown showing approved templates by name + language,
- *  storing both template_name and language. Falls back to manual name +
- *  language inputs when no approved templates are synced yet. */
-function SendTemplateFields({
-  templateName,
-  language,
-  onChange,
-  t,
-}: {
-  templateName: string
-  language: string
-  onChange: (patch: { template_name: string; language: string }) => void
-  t: ReturnType<typeof useTranslations>
-}) {
-  const { templates } = useResources()
-
-  if (templates.length === 0) {
-    return (
-      <>
-        <FieldBlock label={t("templates.templateNameLabel")}>
-          <Input
-            value={templateName}
-            onChange={(e) =>
-              onChange({ template_name: e.target.value, language })
-            }
-            className="bg-muted text-foreground"
-          />
-        </FieldBlock>
-        <FieldBlock label={t("templates.languageLabel")}>
-          <Input
-            value={language}
-            onChange={(e) =>
-              onChange({ template_name: templateName, language: e.target.value })
-            }
-            className="bg-muted text-foreground"
-          />
-        </FieldBlock>
-      </>
-    )
-  }
-
-  // Encode name + language in the option value so two templates that
-  // share a name across languages stay distinct.
-  const toValue = (name: string, lang: string) => `${name}::${lang}`
-  const current = templateName ? toValue(templateName, language) : ""
-  const hasMatch = templates.some(
-    (t) => toValue(t.name, t.language ?? "en_US") === current,
-  )
-
-  return (
-    <FieldBlock label={t("templates.templateLabel")}>
-      <select
-        value={current}
-        onChange={(e) => {
-          const [name, lang] = e.target.value.split("::")
-          onChange({ template_name: name ?? "", language: lang ?? "" })
-        }}
-        className={SELECT_CLASS}
-      >
-        <option value="">{t("templates.select")}</option>
-        {templates.map((tmpl) => {
-          const lang = tmpl.language ?? "en_US"
-          return (
-            <option key={tmpl.id} value={toValue(tmpl.name, lang)}>
-              {tmpl.name} ({lang})
-            </option>
-          )
-        })}
-        {current && !hasMatch && (
-          <option value={current}>
-            {t("templates.unknown", { name: templateName, lang: language || t("templates.unknownLang") })}
-          </option>
-        )}
-      </select>
-    </FieldBlock>
-  )
-}
-
 // ------------------------------------------------------------
 // Main builder component
 //
@@ -732,6 +743,20 @@ export function AutomationBuilder({ initial }: { initial: BuilderInitial }) {
               }
               onTypeChange={(tVal) => patchTop("trigger_type", tVal)}
               onConfigChange={(c) => patchTop("trigger_config", c)}
+              t={t}
+            />
+            <FilterCard
+              filters={(state.trigger_config.filters as FilterGroups | undefined) ?? []}
+              expanded={expandedId === FILTER_CARD_ID}
+              onToggle={() =>
+                setExpandedId(expandedId === FILTER_CARD_ID ? null : FILTER_CARD_ID)
+              }
+              onChange={(filters) =>
+                patchTop("trigger_config", {
+                  ...state.trigger_config,
+                  filters: filters.length > 0 ? filters : undefined,
+                })
+              }
               t={t}
             />
             <StepList steps={state.steps} parentPath={[]} {...listProps} />
@@ -976,15 +1001,7 @@ function TriggerCard({
           </FieldBlock>
         )}
         {type === "time_based" && (
-          <FieldBlock label={t("schedule")}>
-            <Input
-              placeholder="0 9 * * 1-5"
-              value={(config.schedule as string) ?? ""}
-              onChange={(e) => onConfigChange({ ...config, schedule: e.target.value })}
-              className="bg-muted text-foreground"
-            />
-            <p className="mt-1 text-[11px] text-muted-foreground">{t("scheduleHint")}</p>
-          </FieldBlock>
+          <ScheduleConfig config={config} onChange={onConfigChange} t={t} />
         )}
       </div>
     </FlowCard>
@@ -1008,7 +1025,7 @@ function TriggerSummary({
       if (keywords.length === 0) return <MissingChip>{t("summary.addKeywords")}</MissingChip>
       return (
         <>
-          <span>{cfg.match_type === "exact" ? t("summary.messageIs") : t("summary.messageContains")}</span>
+          <span>{t(MATCH_SUMMARY[cfg.match_type ?? "contains"])}</span>
           {keywords.map((k, i) => (
             <span key={k + i} className="inline-flex items-center gap-1.5">
               {i > 0 && <span>{t("summary.or")}</span>}
@@ -1044,10 +1061,19 @@ function TriggerSummary({
     case "time_based": {
       const schedule = (config.schedule as string) ?? ""
       if (!schedule) return <MissingChip>{t("summary.setSchedule")}</MissingChip>
+      const form = toScheduleForm(schedule)
+      const audience = tags.find((tg) => tg.id === config.audience_tag_id)
       return (
         <>
-          <span>{t("summary.schedule")}</span>
-          <Chip>{schedule}</Chip>
+          <Chip>
+            {form.mode === "custom" ? form.cron : `${t(`schedules.${form.mode}`)} ${form.time}`}
+          </Chip>
+          <span>{t("summary.toTagged")}</span>
+          {config.audience_tag_id ? (
+            <Chip color={audience?.color}>{audience?.name ?? (config.audience_tag_id as string)}</Chip>
+          ) : (
+            <MissingChip>{t("summary.pickTag")}</MissingChip>
+          )}
         </>
       )
     }
@@ -1056,72 +1082,208 @@ function TriggerSummary({
   }
 }
 
+const MATCH_SUMMARY = {
+  contains: "summary.messageContains",
+  exact: "summary.messageIs",
+  fuzzy: "summary.messageLike",
+} as const
+
+/** Keywords + matching method. Used by the trigger and by filters. */
 function KeywordMatchConfig({
   config,
   onChange,
   t,
 }: {
-  config: KeywordMatchTriggerConfig
+  config: Partial<KeywordMatchTriggerConfig>
   onChange: (c: Record<string, unknown>) => void
   t: T
 }) {
-  const keywords = config?.keywords ?? []
-  // Keep a local draft string so the comma and trailing space aren't
-  // stripped on every keystroke (which made multi-word, comma-separated
-  // entry like "SEO, search engine optimization" impossible to type).
-  // We only parse into the keywords array on blur, then re-display the
-  // cleaned, rejoined form. Seeded once on mount; this component remounts
-  // when the trigger type changes, so the seed stays in sync.
-  const [draft, setDraft] = useState(keywords.join(", "))
+  const matchType = config?.match_type ?? "contains"
+  return (
+    <div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_180px]">
+        <FieldBlock label={t("keywords")}>
+          <KeywordInput
+            value={config?.keywords ?? []}
+            onChange={(keywords) => onChange({ ...config, keywords, match_type: matchType })}
+            placeholder={t("keywordsHint")}
+            removeLabel={(keyword) => t("removeKeyword", { keyword })}
+          />
+        </FieldBlock>
+        <FieldBlock label={t("config.matchType")}>
+          <select
+            value={matchType}
+            onChange={(e) => onChange({ ...config, match_type: e.target.value })}
+            className={SELECT_CLASS}
+          >
+            <option value="fuzzy">{t("config.matchFuzzy")}</option>
+            <option value="exact">{t("config.matchExact")}</option>
+            <option value="contains">{t("config.matchContains")}</option>
+          </select>
+        </FieldBlock>
+      </div>
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        {t(`config.matchHints.${matchType}`)} {!config?.case_sensitive && t("config.notCaseSensitive")}
+      </p>
+    </div>
+  )
+}
 
-  // Persist the default the <select> displays. The dropdown falls back to
-  // "contains" for display, but leaving it untouched would otherwise omit
-  // match_type from the saved config — and activation validation then
-  // rejected it (trigger.match_type). Seed once on mount; the component
-  // remounts when the trigger type changes, matching the keywords draft.
+function ScheduleConfig({
+  config,
+  onChange,
+  t,
+}: {
+  config: Record<string, unknown>
+  onChange: (c: Record<string, unknown>) => void
+  t: T
+}) {
+  // The form is kept here, not derived: a half-typed time or no weekday
+  // chosen yet has no cron equivalent and would reset the picker.
+  const [form, setForm] = useState<ScheduleForm>(() => toScheduleForm((config.schedule as string) ?? ""))
+  const timezone = (config.timezone as string) ?? ""
+  const schedule = fromScheduleForm(form)
+
+  // Save the defaults the picker shows, so an untouched picker is valid.
   useEffect(() => {
-    if (config?.match_type == null) {
-      onChange({ ...config, match_type: "contains" })
+    if (!config.schedule || !config.timezone) {
+      onChange({ ...config, schedule, timezone: timezone || browserTimeZone() || "UTC" })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  function commit() {
-    const parsed = draft
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)
-    setDraft(parsed.join(", "))
-    onChange({ ...config, keywords: parsed })
+  function change(next: ScheduleForm) {
+    setForm(next)
+    onChange({ ...config, schedule: fromScheduleForm(next) })
   }
 
+  const next = schedule && timezone ? nextRun(schedule, timezone, new Date()) : null
+  const time = form.mode === "custom" ? "09:00" : form.time
+
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_180px]">
-      <FieldBlock label={t("keywords")}>
-        <Input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault()
-              commit()
-            }
-          }}
-          placeholder={t("keywordsHint")}
-          className="bg-muted text-foreground"
-        />
-      </FieldBlock>
-      <FieldBlock label={t("config.matchType")}>
-        <select
-          value={config?.match_type ?? "contains"}
-          onChange={(e) => onChange({ ...config, match_type: e.target.value as "exact" | "contains" })}
-          className={SELECT_CLASS}
-        >
-          <option value="contains">{t("config.matchContains")}</option>
-          <option value="exact">{t("config.matchExact")}</option>
-        </select>
-      </FieldBlock>
+    <div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FieldBlock label={t("schedule")}>
+          <select
+            value={form.mode}
+            onChange={(e) => {
+              const mode = e.target.value
+              change(
+                mode === "daily"
+                  ? { mode, time }
+                  : mode === "weekly"
+                    ? { mode, time, days: [1, 2, 3, 4, 5] }
+                    : mode === "monthly"
+                      ? { mode, time, day: 1 }
+                      : { mode: "custom", cron: schedule },
+              )
+            }}
+            className={SELECT_CLASS}
+          >
+            {(["daily", "weekly", "monthly", "custom"] as const).map((m) => (
+              <option key={m} value={m}>
+                {t(`schedules.${m}`)}
+              </option>
+            ))}
+          </select>
+        </FieldBlock>
+        {form.mode === "custom" ? (
+          <FieldBlock label={t("scheduleHint")}>
+            <Input
+              value={form.cron}
+              onChange={(e) => change({ mode: "custom", cron: e.target.value })}
+              placeholder="0 9 * * 1-5"
+              className="bg-muted font-mono text-foreground"
+            />
+          </FieldBlock>
+        ) : (
+          <FieldBlock label={t("schedules.time")}>
+            <Input
+              type="time"
+              value={form.time}
+              onChange={(e) => change({ ...form, time: e.target.value })}
+              className="bg-muted text-foreground"
+            />
+          </FieldBlock>
+        )}
+      </div>
+
+      {form.mode === "weekly" && (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+            const on = form.days.includes(d)
+            return (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={on}
+                onClick={() =>
+                  change({ ...form, days: on ? form.days.filter((x) => x !== d) : [...form.days, d] })
+                }
+                className={cn(
+                  "h-9 min-w-11 rounded-md border px-2 text-xs font-medium transition-colors",
+                  on
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {t(`schedules.days.${d}`)}
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {form.mode === "monthly" && (
+        <FieldBlock label={t("schedules.dayOfMonth")}>
+          <select
+            value={form.day}
+            onChange={(e) => change({ ...form, day: Number(e.target.value) })}
+            className={SELECT_CLASS}
+          >
+            {Array.from({ length: 31 }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {i + 1}
+              </option>
+            ))}
+          </select>
+          {form.day > 28 && (
+            <p className="mt-1 text-[11px] text-muted-foreground">{t("schedules.shortMonths")}</p>
+          )}
+        </FieldBlock>
+      )}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FieldBlock label={t("config.timezoneLabel")}>
+          <select
+            value={timezone}
+            onChange={(e) => onChange({ ...config, timezone: e.target.value })}
+            className={SELECT_CLASS}
+          >
+            {timeZoneOptions(timezone).map((tz) => (
+              <option key={tz}>{tz}</option>
+            ))}
+          </select>
+        </FieldBlock>
+        <FieldBlock label={t("schedules.audience")}>
+          <TagSelect
+            value={(config.audience_tag_id as string) ?? ""}
+            onChange={(v) => onChange({ ...config, audience_tag_id: v })}
+            t={t}
+          />
+        </FieldBlock>
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        {next
+          ? t("schedules.nextRun", {
+              when: next.toLocaleString(undefined, {
+                timeZone: timezone,
+                dateStyle: "medium",
+                timeStyle: "short",
+              }),
+            })
+          : t("schedules.neverRuns")}{" "}
+        {t("schedules.templateHint")}
+      </p>
     </div>
   )
 }
@@ -1167,6 +1329,152 @@ function InteractiveReplyConfig({
       <p className="mt-1 text-[11px] text-muted-foreground">{t("replyIdsHelp")}</p>
     </FieldBlock>
   )
+}
+
+// ------------------------------------------------------------
+// Filter card ("Only if"): any group, all of its conditions
+// ------------------------------------------------------------
+
+type FilterGroups = Record<string, unknown>[][]
+
+const blankFilter = (): Record<string, unknown> => ({
+  subject: "keyword",
+  operand: "message_text",
+  keywords: [],
+  match_type: "contains",
+})
+
+function FilterCard({
+  filters,
+  expanded,
+  onToggle,
+  onChange,
+  t,
+}: {
+  filters: FilterGroups
+  expanded: boolean
+  onToggle: () => void
+  onChange: (f: FilterGroups) => void
+  t: T
+}) {
+  if (filters.length === 0) {
+    return (
+      <>
+        <Connector />
+        <button
+          type="button"
+          onClick={() => {
+            onChange([[blankFilter()]])
+            if (!expanded) onToggle()
+          }}
+          className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-dashed border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+        >
+          <Filter className="h-3.5 w-3.5" />
+          {t("filters.add")}
+        </button>
+      </>
+    )
+  }
+
+  const setGroup = (g: number, next: Record<string, unknown>[]) =>
+    onChange(
+      next.length > 0 ? filters.map((x, i) => (i === g ? next : x)) : filters.filter((_, i) => i !== g),
+    )
+
+  return (
+    <>
+      <Connector />
+      <FlowCard
+        eyebrow={t("filters.eyebrow")}
+        icon={Filter}
+        iconClass="bg-violet-500/10 text-violet-600 dark:text-violet-400"
+        title={t("filters.title")}
+        summary={<FilterSummary filters={filters} t={t} />}
+        expanded={expanded}
+        onToggle={onToggle}
+        t={t}
+      >
+        {filters.map((group, g) => (
+          <div key={g}>
+            {g > 0 && (
+              <p className="py-2 text-center text-xs font-semibold uppercase text-muted-foreground">
+                {t("filters.or")}
+              </p>
+            )}
+            <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
+              {group.map((cond, c) => (
+                <div key={c} className="space-y-2 border-b border-border pb-3 last:border-0 last:pb-0">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-muted-foreground">
+                      {c === 0 ? t("filters.if") : t("filters.and")}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t("filters.remove")}
+                      title={t("filters.remove")}
+                      onClick={() => setGroup(g, group.filter((_, i) => i !== c))}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                  <ConditionEditor
+                    cfg={cond}
+                    set={(patch) => setGroup(g, group.map((x, i) => (i === c ? { ...x, ...patch } : x)))}
+                    t={t}
+                    asFilter
+                  />
+                </div>
+              ))}
+              <Button variant="ghost" size="sm" onClick={() => setGroup(g, [...group, blankFilter()])}>
+                <Plus className="h-3.5 w-3.5" />
+                {t("filters.and")}
+              </Button>
+            </div>
+          </div>
+        ))}
+        <div className="mt-3 flex flex-wrap justify-between gap-2">
+          <Button variant="outline" size="sm" onClick={() => onChange([...filters, [blankFilter()]])}>
+            <Plus className="h-3.5 w-3.5" />
+            {t("filters.or")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-destructive hover:text-destructive"
+            onClick={() => {
+              onChange([])
+              onToggle()
+            }}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {t("filters.delete")}
+          </Button>
+        </div>
+      </FlowCard>
+    </>
+  )
+}
+
+function FilterSummary({ filters, t }: { filters: FilterGroups; t: T }) {
+  const { tags } = useResources()
+  const tagChip = (id: string) => {
+    if (!id) return <MissingChip>{t("summary.pickTag")}</MissingChip>
+    const tag = tags.find((tg) => tg.id === id)
+    return <Chip color={tag?.color}>{tag?.name ?? id}</Chip>
+  }
+  return filters.map((group, g) => (
+    <span key={g} className="inline-flex flex-wrap items-center gap-1.5">
+      {g > 0 && <b>{t("filters.or")}</b>}
+      {group.map((cond, c) => (
+        <span key={c} className="inline-flex flex-wrap items-center gap-1.5">
+          {c > 0 && <b>{t("filters.and")}</b>}
+          {cond.negate ? <b>{t("filters.not")}</b> : null}
+          <ConditionSummary cfg={cond} tagChip={tagChip} t={t} />
+        </span>
+      ))}
+    </span>
+  ))
 }
 
 // ------------------------------------------------------------
@@ -1483,7 +1791,7 @@ function truncate(s: string, n = 90): string {
 }
 
 function StepSummary({ step, t }: { step: BuilderStep; t: T }) {
-  const { tags, members, customFields, pipelines } = useResources()
+  const { tags, members, customFields, pipelines, materials, teams, flows, aiAgents, sequences } = useResources()
   const cfg = step.step_config
 
   const tagChip = (id: string) => {
@@ -1510,7 +1818,44 @@ function StepSummary({ step, t }: { step: BuilderStep; t: T }) {
     case "add_tag":
     case "remove_tag":
       return tagChip((cfg.tag_id as string) ?? "")
+    case "send_catalog": {
+      const text = ((cfg.text as string) ?? "").trim()
+      return text ? <span className="italic">“{truncate(text)}”</span> : <MissingChip>{t("summary.writeMessage")}</MissingChip>
+    }
+    case "send_material": {
+      if (!cfg.material_id) return <MissingChip>{t("summary.pickMaterial")}</MissingChip>
+      return <Chip>{materials.find((m) => m.id === cfg.material_id)?.name ?? t("deletedItem")}</Chip>
+    }
+    case "start_flow": {
+      if (!cfg.flow_id) return <MissingChip>{t("summary.pickFlow")}</MissingChip>
+      return <Chip>{flows.find((f) => f.id === cfg.flow_id)?.name ?? t("deletedItem")}</Chip>
+    }
+    case "start_sequence":
+    case "stop_sequence":
+      if (cfg.sequence_id) {
+        return <Chip>{sequences.find((x) => x.id === cfg.sequence_id)?.name ?? t("deletedItem")}</Chip>
+      }
+      return step.step_type === "start_sequence" ? (
+        <MissingChip>{t("summary.pickSequence")}</MissingChip>
+      ) : (
+        <span>{t("config.allSequences")}</span>
+      )
+    case "start_ai":
+      return cfg.ai_agent_id ? (
+        <Chip>{aiAgents.find((a) => a.id === cfg.ai_agent_id)?.name ?? t("deletedItem")}</Chip>
+      ) : (
+        <span>{t("summary.startsAi")}</span>
+      )
     case "assign_conversation": {
+      if (cfg.mode === "team") {
+        if (!cfg.team_id) return <MissingChip>{t("summary.pickTeam")}</MissingChip>
+        return (
+          <>
+            <span>{t("summary.toTeam")}</span>
+            <Chip>{teams.find((x) => x.id === cfg.team_id)?.name ?? t("deletedItem")}</Chip>
+          </>
+        )
+      }
       if (cfg.mode !== "specific") return <span>{t("summary.roundRobin")}</span>
       const id = (cfg.agent_id as string) ?? ""
       if (!id) return <MissingChip>{t("summary.pickAgent")}</MissingChip>
@@ -1557,7 +1902,12 @@ function StepSummary({ step, t }: { step: BuilderStep; t: T }) {
         </Chip>
       )
     case "condition":
-      return <ConditionSummary cfg={cfg} tagChip={tagChip} t={t} />
+      return (
+        <>
+          {cfg.negate ? <b>{t("filters.not")}</b> : null}
+          <ConditionSummary cfg={cfg} tagChip={tagChip} t={t} />
+        </>
+      )
     case "send_webhook": {
       const url = (cfg.url as string) ?? ""
       return url ? <Chip>{truncate(url, 60)}</Chip> : <MissingChip>{t("summary.setUrl")}</MissingChip>
@@ -1578,9 +1928,22 @@ function ConditionSummary({
   tagChip: (id: string) => ReactNode
   t: T
 }) {
+  const { customFields } = useResources()
   const operand = (cfg.operand as string) ?? ""
   const value = (cfg.value as string) ?? ""
   switch (cfg.subject) {
+    case "keyword": {
+      const keywords = (cfg.keywords as string[] | undefined) ?? []
+      if (keywords.length === 0) return <MissingChip>{t("summary.addKeywords")}</MissingChip>
+      return (
+        <>
+          <span>{t(MATCH_SUMMARY[(cfg.match_type as keyof typeof MATCH_SUMMARY) ?? "contains"])}</span>
+          {keywords.map((k) => (
+            <Chip key={k}>{k}</Chip>
+          ))}
+        </>
+      )
+    }
     case "tag_presence":
       return (
         <>
@@ -1592,7 +1955,11 @@ function ConditionSummary({
       if (!operand) return <MissingChip>{t("summary.pickField")}</MissingChip>
       return (
         <>
-          <Chip>{BUILTIN_FIELDS.includes(operand) ? t(`fields.${operand}`) : operand}</Chip>
+          <Chip>
+            {BUILTIN_FIELDS.includes(operand)
+              ? t(`fields.${operand}`)
+              : (customFields.find((f) => `custom:${f.id}` === operand)?.field_name ?? operand)}
+          </Chip>
           <span>{t("summary.is")}</span>
           {value ? <Chip>{value}</Chip> : <MissingChip>{t("summary.setValue")}</MissingChip>}
         </>
@@ -1634,6 +2001,7 @@ function StepEditor({
   onChange: (s: BuilderStep) => void
 }) {
   const t = useTranslations("Automations.builder")
+  const { templates, materials, addMaterial, teams, flows, aiAgents, sequences, products } = useResources()
   const cfg = step.step_config
   const set = (patch: Record<string, unknown>) =>
     onChange({ ...step, step_config: { ...cfg, ...patch } })
@@ -1663,13 +2031,116 @@ function StepEditor({
           }
         />
       )
+    case "send_material":
+      return (
+        <FieldBlock label={t("config.materialLabel")}>
+          <MaterialSelect
+            value={(cfg.material_id as string) ?? ""}
+            materials={materials}
+            onChange={(material_id) => set({ material_id })}
+            onCreated={addMaterial}
+          />
+          <p className="mt-1 text-[11px] text-muted-foreground">{t("config.messageTextHint")}</p>
+        </FieldBlock>
+      )
+    case "start_flow": {
+      const id = (cfg.flow_id as string) ?? ""
+      const picked = flows.find((f) => f.id === id)
+      return (
+        <FieldBlock label={t("config.flowLabel")}>
+          <select value={id} onChange={(e) => set({ flow_id: e.target.value })} className={SELECT_CLASS}>
+            <option value="">{t("config.selectFlow")}</option>
+            {flows.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+                {f.status !== "active" ? ` (${t("config.flowInactive")})` : ""}
+              </option>
+            ))}
+            {id && !picked && <option value={id}>{t("deletedItem")}</option>}
+          </select>
+          {picked && picked.status !== "active" && (
+            <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+              {t("config.flowInactiveWarning")}
+            </p>
+          )}
+        </FieldBlock>
+      )
+    }
+    case "send_catalog":
+      return <CatalogFields products={products} config={cfg} onChange={set} />
+    case "start_sequence":
+    case "stop_sequence": {
+      const id = (cfg.sequence_id as string) ?? ""
+      const picked = sequences.find((x) => x.id === id)
+      const starts = step.step_type === "start_sequence"
+      return (
+        <FieldBlock label={t("config.sequenceLabel")}>
+          <select
+            value={id}
+            onChange={(e) => set({ sequence_id: e.target.value })}
+            aria-label={t("config.sequenceLabel")}
+            className={SELECT_CLASS}
+          >
+            <option value="">{t(starts ? "config.selectSequence" : "config.allSequences")}</option>
+            {sequences.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+                {x.is_active ? "" : ` (${t("config.aiAgentOff")})`}
+              </option>
+            ))}
+            {id && !picked && <option value={id}>{t("deletedItem")}</option>}
+          </select>
+          {starts && picked && !picked.is_active && (
+            <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+              {t("config.sequenceOffWarning")}
+            </p>
+          )}
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {t(starts ? "config.startSequenceHint" : "config.stopSequenceHint")}
+          </p>
+        </FieldBlock>
+      )
+    }
+    case "start_ai":
+      return (
+        <FieldBlock label={t("config.aiAgentLabel")}>
+          <select
+            value={(cfg.ai_agent_id as string) ?? ""}
+            onChange={(e) => set({ ai_agent_id: e.target.value })}
+            aria-label={t("config.aiAgentLabel")}
+            className={SELECT_CLASS}
+          >
+            <option value="">{t("config.aiAgentGeneral")}</option>
+            {aiAgents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+                {a.is_active ? "" : ` (${t("config.aiAgentOff")})`}
+              </option>
+            ))}
+            {!!cfg.ai_agent_id && !aiAgents.some((a) => a.id === cfg.ai_agent_id) && (
+              <option value={cfg.ai_agent_id as string}>{t("deletedItem")}</option>
+            )}
+          </select>
+          {aiAgents.some((a) => a.id === cfg.ai_agent_id && !a.is_active) && (
+            <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+              {t("config.aiAgentOffWarning")}
+            </p>
+          )}
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {t(cfg.ai_agent_id ? "config.startAgentHint" : "config.startAiHint")}
+          </p>
+        </FieldBlock>
+      )
     case "send_template":
       return (
-        <SendTemplateFields
-          templateName={(cfg.template_name as string) ?? ""}
-          language={(cfg.language as string) ?? ""}
-          onChange={(patch) => set(patch)}
-          t={t}
+        <TemplateFields
+          templates={templates}
+          value={{
+            template_name: (cfg.template_name as string) ?? "",
+            language: (cfg.language as string) ?? "",
+            variables: cfg.variables as Record<string, string> | undefined,
+          }}
+          onChange={(value) => set({ ...value })}
         />
       )
     case "add_tag":
@@ -1693,9 +2164,32 @@ function StepEditor({
               className={SELECT_CLASS}
             >
               <option value="round_robin">{t("config.modes.round_robin")}</option>
+              <option value="team">{t("config.modes.team")}</option>
               <option value="specific">{t("config.modes.specific")}</option>
             </select>
           </FieldBlock>
+          {cfg.mode === "team" && (
+            <FieldBlock label={t("config.teamLabel")}>
+              <select
+                value={(cfg.team_id as string) ?? ""}
+                onChange={(e) => set({ team_id: e.target.value })}
+                className={SELECT_CLASS}
+              >
+                <option value="">{t("config.selectTeam")}</option>
+                {teams.map((team) => (
+                  <option key={team.id} value={team.id}>
+                    {team.name}
+                  </option>
+                ))}
+                {cfg.team_id && !teams.some((x) => x.id === cfg.team_id) ? (
+                  <option value={cfg.team_id as string}>{t("deletedItem")}</option>
+                ) : null}
+              </select>
+              {teams.length === 0 && (
+                <p className="mt-1 text-[11px] text-muted-foreground">{t("config.noTeams")}</p>
+              )}
+            </FieldBlock>
+          )}
           {cfg.mode === "specific" && (
             <FieldBlock label={t("config.agentLabel")}>
               <AgentSelect
@@ -1813,32 +2307,6 @@ function StepEditor({
   }
 }
 
-/** The viewer's IANA zone — the default for new time-of-day conditions,
- *  since whoever builds the automation is usually in the business's zone. */
-export function browserTimeZone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
-  } catch {
-    return undefined
-  }
-}
-
-/** All IANA zones the browser knows, keeping a saved value that isn't in
- *  the list so editing never drops it. */
-function timeZoneOptions(current: string): string[] {
-  let zones: string[] = []
-  try {
-    zones = Intl.supportedValuesOf("timeZone")
-  } catch {
-    zones = []
-  }
-  const browser = browserTimeZone()
-  for (const z of [current, browser, "UTC"]) {
-    if (z && !zones.includes(z)) zones = [z, ...zones]
-  }
-  return zones
-}
-
 /** If/Else settings. Each subject gets the input that fits it (tag picker,
  *  field picker, time range) instead of one free-text "operand" box; the
  *  stored shape is unchanged: { subject, operand, value }. */
@@ -1846,11 +2314,15 @@ function ConditionEditor({
   cfg,
   set,
   t,
+  asFilter = false,
 }: {
   cfg: Record<string, unknown>
   set: (patch: Record<string, unknown>) => void
   t: T
+  /** Inside the filter card there are no yes/no branches to mention. */
+  asFilter?: boolean
 }) {
+  const { customFields } = useResources()
   const subject = (cfg.subject as string) ?? "tag_presence"
   const operand = (cfg.operand as string) ?? ""
   const value = (cfg.value as string) ?? ""
@@ -1869,19 +2341,30 @@ function ConditionEditor({
             // validation requires one, so it gets a fixed marker.
             set({
               subject: next,
-              operand: next === "message_content" ? "message_text" : "",
+              operand: next === "message_content" || next === "keyword" ? "message_text" : "",
               value: "",
+              keywords: next === "keyword" ? [] : undefined,
+              match_type: next === "keyword" ? "contains" : undefined,
               timezone: next === "time_of_day" ? browserTimeZone() : undefined,
             })
           }}
           className={SELECT_CLASS}
         >
+          <option value="keyword">{t("config.subjects.keyword")}</option>
           <option value="tag_presence">{t("config.subjects.tag_presence")}</option>
           <option value="contact_field">{t("config.subjects.contact_field")}</option>
           <option value="message_content">{t("config.subjects.message_content")}</option>
           <option value="time_of_day">{t("config.subjects.time_of_day")}</option>
         </select>
       </FieldBlock>
+
+      {subject === "keyword" && (
+        <KeywordMatchConfig
+          config={cfg as Partial<KeywordMatchTriggerConfig>}
+          onChange={(next) => set({ keywords: next.keywords, match_type: next.match_type })}
+          t={t}
+        />
+      )}
 
       {subject === "tag_presence" && (
         <FieldBlock label={t("config.tagLabel")}>
@@ -1901,6 +2384,15 @@ function ConditionEditor({
               <option value="name">{t("fields.name")}</option>
               <option value="email">{t("fields.email")}</option>
               <option value="company">{t("fields.company")}</option>
+              {customFields.map((f) => (
+                <option key={f.id} value={`custom:${f.id}`}>
+                  {f.field_name}
+                </option>
+              ))}
+              {operand.startsWith("custom:") &&
+                !customFields.some((f) => `custom:${f.id}` === operand) && (
+                  <option value={operand}>{t("fields.unknown", { id: operand })}</option>
+                )}
             </select>
           </FieldBlock>
           <FieldBlock label={t("config.equalsLabel")}>
@@ -1967,7 +2459,13 @@ function ConditionEditor({
         </>
       )}
 
-      <p className="mt-3 text-[11px] text-muted-foreground">{t("config.conditionHint")}</p>
+      <label className="mt-3 flex items-center gap-2 text-xs text-foreground">
+        <Switch checked={!!cfg.negate} onCheckedChange={(v) => set({ negate: v ? true : undefined })} />
+        {t("config.negate")}
+      </label>
+      {!asFilter && (
+        <p className="mt-3 text-[11px] text-muted-foreground">{t("config.conditionHint")}</p>
+      )}
     </>
   )
 }

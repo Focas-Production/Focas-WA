@@ -5,23 +5,27 @@ import {
   toErrorResponse,
 } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
-import { loadEmbeddingsKey } from '@/lib/ai/config'
-import { ingestDocument } from '@/lib/ai/knowledge'
-import { AiError } from '@/lib/ai/types'
+import { createDocument, DOCUMENT_COLUMNS } from '@/lib/ai/documents'
+import { checkLength, cleanText, SourceError, TITLE_MAX } from '@/lib/ai/sources/text'
 
 /**
- * GET /api/ai/knowledge
+ * GET /api/ai/knowledge[?agent_id=]
  *
- * List the account's knowledge-base documents (any member).
+ * List one agent's own documents, or without `agent_id` the shared ones
+ * (any member).
  */
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const { supabase, accountId } = await getCurrentAccount()
-    const { data, error } = await supabase
+    const agentId = new URL(request.url).searchParams.get('agent_id')
+    const all = supabase
       .from('ai_knowledge_documents')
-      .select('id, title, updated_at')
+      .select(DOCUMENT_COLUMNS)
       .eq('account_id', accountId)
-      .order('updated_at', { ascending: false })
+    const { data, error } = await (agentId
+      ? all.eq('agent_id', agentId)
+      : all.is('agent_id', null)
+    ).order('updated_at', { ascending: false })
     if (error) {
       console.error('[ai/knowledge GET] error:', error)
       return NextResponse.json(
@@ -38,7 +42,7 @@ export async function GET() {
 /**
  * POST /api/ai/knowledge  (admin+)
  *
- * Create a document, then chunk + (optionally) embed it. If indexing
+ * Create a typed document, then chunk + (optionally) embed it. If indexing
  * fails the document is still saved so the admin can retry via reindex.
  */
 export async function POST(request: Request) {
@@ -49,62 +53,29 @@ export async function POST(request: Request) {
 
     const body = await request.json().catch(() => null)
     const title = typeof body?.title === 'string' ? body.title.trim() : ''
-    const content = typeof body?.content === 'string' ? body.content.trim() : ''
+    const content = typeof body?.content === 'string' ? cleanText(body.content) : ''
     if (!title || !content) {
       return NextResponse.json(
         { error: 'title and content are required' },
         { status: 400 },
       )
     }
-
-    const { data: doc, error } = await supabase
-      .from('ai_knowledge_documents')
-      .insert({ account_id: accountId, created_by: userId, title, content })
-      .select('id')
-      .single()
-    if (error || !doc) {
-      console.error('[ai/knowledge POST] insert error:', error)
-      return NextResponse.json(
-        { error: 'Failed to save document' },
-        { status: 500 },
-      )
-    }
-
-    const { key: embeddingsApiKey, corrupt } = await loadEmbeddingsKey(
+    checkLength(content)
+    const saved = await createDocument(
       supabase,
-      accountId,
-    )
-    try {
-      await ingestDocument(
-        supabase,
+      {
         accountId,
-        { embeddingsApiKey },
-        doc.id,
-        content,
-      )
-    } catch (err) {
-      const message = err instanceof AiError ? err.message : 'indexing failed'
-      console.error('[ai/knowledge POST] ingest error:', err)
-      return NextResponse.json(
-        {
-          success: true,
-          id: doc.id,
-          warning: `Saved, but semantic indexing failed (${message}). Lexical search still works; use Reindex to retry.`,
-        },
-        { status: 200 },
-      )
-    }
-
-    if (corrupt) {
-      return NextResponse.json({
-        success: true,
-        id: doc.id,
-        warning:
-          'Saved with keyword search only — your embeddings key could not be decrypted (check ENCRYPTION_KEY, then re-enter the key).',
-      })
-    }
-    return NextResponse.json({ success: true, id: doc.id })
+        userId,
+        agentId: typeof body.agent_id === 'string' && body.agent_id ? body.agent_id : null,
+      },
+      { title: title.slice(0, TITLE_MAX), content, source: 'text' },
+    )
+    if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status })
+    return NextResponse.json({ success: true, id: saved.id, warning: saved.warning })
   } catch (err) {
+    if (err instanceof SourceError) {
+      return NextResponse.json({ error: err.message }, { status: 422 })
+    }
     return toErrorResponse(err)
   }
 }

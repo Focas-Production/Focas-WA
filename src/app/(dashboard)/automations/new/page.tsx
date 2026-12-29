@@ -5,10 +5,10 @@ import { useSearchParams } from "next/navigation"
 
 import {
   AutomationBuilder,
-  browserTimeZone,
   type BuilderInitial,
   type BuilderStep,
 } from "@/components/automations/automation-builder"
+import { browserTimeZone } from "@/lib/automations/time-zones"
 import { AUTOMATION_TEMPLATES, type TemplateSlug } from "@/lib/automations/templates"
 import type { AutomationStepType, AutomationTriggerType } from "@/types"
 

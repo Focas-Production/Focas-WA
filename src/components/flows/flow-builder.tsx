@@ -41,6 +41,7 @@ import {
   type NodeType,
 } from './shared';
 import { AddStepMenu } from './add-step-menu';
+import { StepPerformance } from './performance';
 import { NodeConfigForm } from './forms/node-config-form';
 import { NodeKeySelect } from './forms/fields';
 import { TriggerPanel } from './trigger-panel';
@@ -326,6 +327,7 @@ function NodeCard({
               {preview}
             </p>
           )}
+          <StepPerformance nodeKey={node.node_key} />
         </div>
         {hasError && (
           <CircleAlert className="h-3.5 w-3.5 shrink-0 text-red-400" />

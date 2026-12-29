@@ -4,6 +4,8 @@ import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { findMessageIdByWamid } from '@/lib/whatsapp/wamid'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
+import { stopSequencesOnReply } from '@/lib/sequences/engine'
+import { reopenClosedChat, runDefaultActions } from '@/lib/automations/default-replies'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
@@ -546,6 +548,9 @@ async function handleInbound(row: ChannelRow, customerId: string, event: SocialM
     return
   }
 
+  await reopenClosedChat({ accountId: row.account_id, channel: row.channel, conversation })
+  await stopSequencesOnReply(row.account_id, contact.id)
+
   const flowResult = await dispatchInboundToFlows({
     accountId: row.account_id,
     userId,
@@ -576,8 +581,9 @@ async function handleInbound(row: ChannelRow, customerId: string, event: SocialM
   }
   if (contactOutcome.wasCreated) triggers.unshift('new_contact_created')
   if (isFirstInboundMessage) triggers.unshift('first_inbound_message')
+  const rules = { replied: false, startAi: false }
   for (const triggerType of triggers) {
-    runAutomationsForTrigger({
+    const outcome = await runAutomationsForTrigger({
       accountId: row.account_id,
       triggerType,
       contactId: contact.id,
@@ -587,18 +593,34 @@ async function handleInbound(row: ChannelRow, customerId: string, event: SocialM
         interactive_reply_id: interactiveReplyId ?? undefined,
         inbound_message_id: mid,
       },
-    }).catch((err) => console.error('[automations] dispatch failed:', err))
+    })
+    rules.replied ||= outcome.replied
+    rules.startAi ||= outcome.startAi
   }
 
-  if (!flowConsumed && !interactiveReplyId && inboundText.trim()) {
-    await dispatchInboundToAiReply({
+  let aiReplied = false
+  // A button tap normally isn't a question, unless a rule on it hands over to the AI.
+  if (!flowConsumed && (!interactiveReplyId || rules.startAi) && inboundText.trim()) {
+    aiReplied = await dispatchInboundToAiReply({
       accountId: row.account_id,
       conversationId: conversation.id,
       contactId: contact.id,
       configOwnerUserId: userId,
       inboundMessageId: mid,
+      rules,
     })
   }
+
+  await runDefaultActions({
+    accountId: row.account_id,
+    userId,
+    conversationId: conversation.id,
+    contactId: contact.id,
+    channel: row.channel,
+    firstMessage: isFirstInboundMessage,
+    answered: flowConsumed || rules.replied || aiReplied,
+    botInCharge: flowConsumed || aiReplied,
+  })
 
   await dispatchWebhookEvent(db, row.account_id, 'message.received', {
     conversation_id: conversation.id,

@@ -238,7 +238,7 @@ describe("validateTriggerForActivation", () => {
   it("rejects keyword_match with an unknown match_type", () => {
     const issues = validateTriggerForActivation("keyword_match", {
       keywords: ["hi"],
-      match_type: "fuzzy",
+      match_type: "regex",
     });
     expect(issues.map((i) => i.path)).toContain("trigger.match_type");
   });
@@ -250,11 +250,18 @@ describe("validateTriggerForActivation", () => {
   });
 
   it("requires schedule on time_based triggers", () => {
-    expect(validateTriggerForActivation("time_based", {})).toEqual([
-      { path: "trigger.schedule", message: "schedule is required" },
+    const paths = (cfg: object) =>
+      validateTriggerForActivation("time_based", cfg).map((i) => i.path);
+    expect(paths({})).toContain("trigger.schedule");
+    expect(paths({ schedule: "0 9 * * *", timezone: "Asia/Kolkata" })).toEqual([
+      "trigger.audience_tag_id",
     ]);
     expect(
-      validateTriggerForActivation("time_based", { schedule: "0 9 * * *" }),
+      paths({
+        schedule: "0 9 * * *",
+        timezone: "Asia/Kolkata",
+        audience_tag_id: "tag-uuid",
+      }),
     ).toEqual([]);
   });
 

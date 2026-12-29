@@ -13,7 +13,14 @@ interface Turn {
   handoff?: boolean;
 }
 
-export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
+export function AiPlayground({
+  onGoToSetup,
+  agentId,
+}: {
+  onGoToSetup?: () => void;
+  /** Test this agent instead of the general assistant. */
+  agentId?: string;
+}) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -38,6 +45,7 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
         // Send only role+content — the server ignores anything else.
         body: JSON.stringify({
           messages: next.map((t) => ({ role: t.role, content: t.content })),
+          agent_id: agentId,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -82,11 +90,11 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
   return (
     <div className="flex h-[60vh] min-h-[420px] flex-col rounded-xl border border-border bg-card">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Bot className="h-4 w-4 text-primary" />
+      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <Bot className="h-4 w-4 shrink-0 text-primary" />
           <span className="text-sm font-medium text-foreground">Playground</span>
-          <span className="text-xs text-muted-foreground">
+          <span className="hidden truncate text-xs text-muted-foreground sm:inline">
             — test replies as if you were a customer
           </span>
         </div>
@@ -183,6 +191,7 @@ export function AiPlayground({ onGoToSetup }: { onGoToSetup?: () => void }) {
         <Button
           size="sm"
           onClick={send}
+          aria-label="Send"
           disabled={!input.trim() || sending}
           className="h-9 w-9 shrink-0 p-0"
         >

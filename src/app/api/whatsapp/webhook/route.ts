@@ -7,6 +7,9 @@ import { findMessageIdByWamid } from '@/lib/whatsapp/wamid'
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
+import { stopSequencesOnReply } from '@/lib/sequences/engine'
+import { reopenClosedChat, runDefaultActions } from '@/lib/automations/default-replies'
+import { recordReply } from '@/lib/forms/store'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchInboundToTriage } from '@/lib/triage/dispatch'
@@ -67,7 +70,9 @@ interface WhatsAppMessage {
    * to advance the per-contact run.
    */
   interactive?: {
-    type: 'button_reply' | 'list_reply' | 'call_permission_reply'
+    type: 'button_reply' | 'list_reply' | 'call_permission_reply' | 'nfm_reply'
+    /** A filled-in WhatsApp Flow. */
+    nfm_reply?: { name?: string; body?: string; response_json?: string }
     button_reply?: { id: string; title: string }
     list_reply?: { id: string; title: string; description?: string }
     /** The customer's answer when we asked to call them. */
@@ -99,6 +104,8 @@ interface WhatsAppMessage {
       currency?: string
     }>
   }
+  /** The ad behind a chat that started from "click to WhatsApp". */
+  referral?: Record<string, unknown>
   /** Present when the customer swipe-replies to one of our messages. */
   context?: { id: string }
 }
@@ -1531,7 +1538,26 @@ async function processMessage(
     contentText = describePermissionReply(callPermissionReply, Number(message.timestamp))
   }
 
-  const contentType = callPermissionReply ? 'text' : toStoredContentType(message.type)
+  // A filled-in WhatsApp Flow: stored with its form, readable in the chat.
+  const formJson = message.interactive?.nfm_reply?.response_json
+  const formReply = formJson
+    ? await recordReply(supabaseAdmin(), {
+        accountId,
+        contactId: contactRecord.id,
+        conversationId: conversation.id,
+        phone: contactRecord.phone ?? senderPhone,
+        contactName: contactRecord.name ?? contactName,
+        messageId: message.id,
+        receivedAt: new Date(parseInt(message.timestamp) * 1000).toISOString(),
+        responseJson: formJson,
+      }).catch((err) => {
+        console.error('[webhook] storing a form failed:', err instanceof Error ? err.message : err)
+        return null
+      })
+    : null
+  if (formJson) contentText = formReply?.text ?? '📋 Form submitted'
+
+  const contentType = callPermissionReply || formJson ? 'text' : toStoredContentType(message.type)
 
   // Determine whether this is the contact's very first inbound message
   // BEFORE we insert, so the count is accurate. Covers the case where
@@ -1573,6 +1599,9 @@ async function processMessage(
       last_message_at: new Date().toISOString(),
       unread_count: (conversation.unread_count || 0) + 1,
       updated_at: new Date().toISOString(),
+      ...(message.referral && {
+        ad_referral: { ...message.referral, at: new Date().toISOString() },
+      }),
     })
     .eq('id', conversation.id)
 
@@ -1581,6 +1610,9 @@ async function processMessage(
   }
 
   if (callPermissionReply) return
+
+  await reopenClosedChat({ accountId, channel: 'whatsapp', conversation })
+  await stopSequencesOnReply(accountId, contactRecord.id)
 
   // If this contact was a recent broadcast recipient, flag the reply
   // so the broadcast's `replied_count` advances (via the aggregate
@@ -1611,8 +1643,14 @@ async function processMessage(
     userId: configOwnerUserId,
     contactId: contactRecord.id,
     conversationId: conversation.id,
-    message:
-      interactiveReplyId
+    message: formJson
+      ? {
+          kind: 'form_reply',
+          send_id: formReply?.sendId ?? null,
+          answers: formReply?.answers ?? {},
+          meta_message_id: message.id,
+        }
+      : interactiveReplyId
         ? {
             kind: 'interactive_reply',
             reply_id: interactiveReplyId,
@@ -1631,8 +1669,9 @@ async function processMessage(
   // Fire any automations that react to this webhook event. All dispatches
   // run here (not earlier) so the contact, conversation, and inbound
   // message all exist before any step — including send_message — runs.
-  // Fire-and-forget: a slow or failing automation must not block the
-  // webhook's 200 OK response to Meta.
+  // Awaited one trigger at a time: replies keep a predictable order, and
+  // the AI below needs to know whether a rule already answered. The 200
+  // went back to Meta before this `after()` block started.
   const inboundText = contentText ?? message.text?.body ?? ''
   const automationTriggers: (
     | 'new_contact_created'
@@ -1644,7 +1683,9 @@ async function processMessage(
   // Content-level triggers are suppressed when a flow consumed the
   // message — see the comment block above.
   if (!flowConsumed) {
-    automationTriggers.push('new_message_received', 'keyword_match')
+    automationTriggers.push('new_message_received')
+    // Answers in a form aren't keywords.
+    if (!formJson) automationTriggers.push('keyword_match')
     // Interactive tap → fire the interactive_reply trigger too (only
     // meaningful when a button/list reply actually arrived). Enables
     // automation-only chained menus; when a Flow owns the menu it will
@@ -1661,8 +1702,17 @@ async function processMessage(
   // listens to only one trigger runs only when that trigger matches.
   if (contactOutcome.wasCreated) automationTriggers.unshift('new_contact_created')
   if (isFirstInboundMessage) automationTriggers.unshift('first_inbound_message')
+  const triage = dispatchInboundToTriage({
+    accountId,
+    conversationId: conversation.id,
+    contactId: contactRecord.id,
+    contactName: contactRecord.name ?? contactName,
+    contactPhone: contactRecord.phone ?? senderPhone,
+    ...triageInputFor(message, inboundText),
+  })
+  const rules = { replied: false, startAi: false }
   for (const triggerType of automationTriggers) {
-    runAutomationsForTrigger({
+    const outcome = await runAutomationsForTrigger({
       accountId,
       triggerType,
       contactId: contactRecord.id,
@@ -1676,7 +1726,9 @@ async function processMessage(
         // right before their reply goes out.
         inbound_message_id: message.id,
       },
-    }).catch((err) => console.error('[automations] dispatch failed:', err))
+    })
+    rules.replied ||= outcome.replied
+    rules.startAi ||= outcome.startAi
   }
 
   // AI auto-reply. Runs only for plain-text inbound the deterministic
@@ -1685,20 +1737,14 @@ async function processMessage(
   // the webhook dispatch below); `dispatchInboundToAiReply` owns its
   // eligibility gates + try/catch and never throws.
   //
-  // AI ticket triage runs in parallel (it only classifies + alerts the
-  // staff number; it never messages the customer). Running both
+  // AI ticket triage (started above) runs in parallel: it only classifies
+  // and alerts the staff number, never messages the customer. Running both
   // concurrently keeps two LLM calls inside the route's maxDuration.
   // Both helpers own their try/catch and never throw.
-  const triage = dispatchInboundToTriage({
-    accountId,
-    conversationId: conversation.id,
-    contactId: contactRecord.id,
-    contactName: contactRecord.name ?? contactName,
-    contactPhone: contactRecord.phone ?? senderPhone,
-    ...triageInputFor(message, inboundText),
-  })
-  if (!flowConsumed && !interactiveReplyId && inboundText.trim()) {
-    await dispatchInboundToAiReply({
+  let aiReplied = false
+  // A button tap normally isn't a question, unless a rule on it hands over to the AI.
+  if (!flowConsumed && ((!interactiveReplyId && !formJson) || rules.startAi) && inboundText.trim()) {
+    aiReplied = await dispatchInboundToAiReply({
       accountId,
       conversationId: conversation.id,
       contactId: contactRecord.id,
@@ -1706,8 +1752,19 @@ async function processMessage(
       // Lets the auto-reply light "typing…" (a read-ack of this inbound)
       // while the LLM generates.
       inboundMessageId: message.id,
+      rules,
     })
   }
+  await runDefaultActions({
+    accountId,
+    userId: configOwnerUserId,
+    conversationId: conversation.id,
+    contactId: contactRecord.id,
+    channel: 'whatsapp',
+    firstMessage: isFirstInboundMessage,
+    answered: flowConsumed || rules.replied || aiReplied,
+    botInCharge: flowConsumed || aiReplied,
+  })
   await triage
 
   // message.received webhook (public API). Awaited — not fire-and-forget
@@ -1764,6 +1821,8 @@ async function processMessage(
       : null,
     /** Meta id of the message this one swipe-replied to, if any. */
     reply_to_whatsapp_message_id: message.context?.id ?? null,
+    /** Answers of a filled-in WhatsApp Flow, by question. */
+    form_answers: formReply?.answers ?? null,
   })
 
   // order.received webhook — fired IN ADDITION to message.received when

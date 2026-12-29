@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
+import { loadAgent } from '@/lib/ai/agents'
 import { loadAiConfig } from '@/lib/ai/config'
 import { retrieveKnowledge } from '@/lib/ai/knowledge'
 import { generateReply } from '@/lib/ai/generate'
@@ -72,16 +73,26 @@ export async function POST(request: Request) {
       )
     }
 
+    // Works while the agent is still switched off, so it can be tried first.
+    const agentId = typeof body.agent_id === 'string' && body.agent_id ? body.agent_id : null
+    const agent = agentId ? await loadAgent(supabase, accountId, agentId) : null
+    if (agentId && !agent) {
+      return NextResponse.json({ error: 'Agent not found' }, { status: 404 })
+    }
+
     const knowledge = await retrieveKnowledge(
       supabase,
       accountId,
       config,
       latestUserMessage(messages),
+      undefined,
+      agentId,
     )
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
       knowledge,
+      agent,
     })
 
     const { text, handoff } = await generateReply({ config, systemPrompt, messages })

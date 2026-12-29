@@ -37,7 +37,11 @@ export function resolveFallbackPolicy(
 ): FlowFallbackPolicy {
   if (!raw || typeof raw !== "object") return DEFAULT_FALLBACK_POLICY;
   const r = raw as Partial<FlowFallbackPolicy>;
+  const text = (v: unknown) =>
+    typeof v === "string" && v.trim() ? v.trim() : undefined;
   return {
+    fallback_message: text(r.fallback_message),
+    timeout_message: text(r.timeout_message),
     on_unknown_reply:
       r.on_unknown_reply === "handoff" ||
       r.on_unknown_reply === "ignore" ||

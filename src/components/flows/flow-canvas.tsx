@@ -75,6 +75,7 @@ import {
 import {
   applyEdgeConnection,
   deriveCanvasEdges,
+  isBranching,
   outgoingSlots,
 } from '@/lib/flows/edges';
 import {
@@ -90,6 +91,8 @@ import {
   type NodeType,
 } from './shared';
 import { AddStepMenu } from './add-step-menu';
+import { StepPerformance } from './performance';
+import { useStepOptions } from './step-options';
 import {
   applyNodePositions,
   useFlowEditor,
@@ -116,16 +119,18 @@ const LAYOUT = { direction: 'LR', rankSep: 110, nodeSep: 40 } as const;
 /** Small flows fit on screen; the minimap only earns its space beyond this. */
 const MINIMAP_MIN_NODES = 9;
 
-/** Step types whose outgoing paths are choices, shown as one row each. */
-const BRANCHING: ReadonlySet<NodeType> = new Set([
-  'send_buttons',
-  'send_list',
-  'condition',
-]);
+/** Outgoing paths that aren't the customer's own options. */
+const SLOT_LABELS: Record<string, string> = {
+  true: 'branchYes',
+  false: 'branchNo',
+  next: 'branchSuccess',
+  error: 'branchFailed',
+  default: 'branchDefault',
+};
 
 /** Rough card height for the first layout, before cards are measured. */
 function estimateHeight(node: BuilderNode): number {
-  const rows = BRANCHING.has(node.node_type) ? outgoingSlots(node).length : 0;
+  const rows = isBranching(node.node_type) ? outgoingSlots(node).length : 0;
   return 120 + rows * 38;
 }
 
@@ -154,6 +159,10 @@ function slotColor(nodeType: NodeType, slotId: string) {
   if (nodeType === 'condition') {
     return nodeColors(slotId === 'true' ? 'start' : 'handoff').solid;
   }
+  if (slotId === 'error' || nodeType === 'webhook' || nodeType === 'google_sheet') {
+    return nodeColors(slotId === 'next' ? 'start' : 'handoff').solid;
+  }
+  if (slotId === 'default') return nodeColors('end').solid;
   return nodeColors(nodeType).solid;
 }
 
@@ -161,6 +170,7 @@ function slotColor(nodeType: NodeType, slotId: string) {
 function useCardText(node: BuilderNode, state: BuilderState): string | null {
   const t = useTranslations('Flows.builder');
   const tSummary = useTranslations('Flows.summary');
+  const { names } = useStepOptions();
   const text = (key: string) => {
     const v = node.config[key];
     return typeof v === 'string' && v.trim() ? v.trim() : null;
@@ -193,7 +203,7 @@ function useCardText(node: BuilderNode, state: BuilderState): string | null {
     case 'end':
       return t('nodes.end.blurb');
     default:
-      return summarizeNode(node, tSummary);
+      return summarizeNode(node, tSummary, names);
   }
 }
 
@@ -205,7 +215,7 @@ function FlowNodeCard({ data, selected }: NodeProps) {
   const { title } = useStepLabel()(node);
   const text = useCardText(node, state);
   const slots = outgoingSlots(node);
-  const branching = BRANCHING.has(node.node_type);
+  const branching = isBranching(node.node_type);
   // Start is entry-only; nothing leads into it, so no incoming handle.
   const hasTarget = node.node_type !== 'start';
   const hasError = issues.some(
@@ -313,13 +323,16 @@ function FlowNodeCard({ data, selected }: NodeProps) {
         {text ?? t('fillInStep')}
       </p>
 
+      <StepPerformance nodeKey={node.node_key} />
+
       {branching && slots.length > 0 && (
         <div className="mt-3 flex flex-col gap-1.5">
           {slots.map((slot) => {
-            const label =
-              node.node_type === 'condition'
-                ? t(slot.id === 'true' ? 'branchYes' : 'branchNo')
-                : slot.label;
+            const fixed =
+              node.node_type === 'send_form' && slot.id === 'next'
+                ? 'branchFilledIn'
+                : SLOT_LABELS[slot.id];
+            const label = fixed ? t(fixed) : slot.label;
             return (
               <div key={slot.id} className="relative">
                 <div

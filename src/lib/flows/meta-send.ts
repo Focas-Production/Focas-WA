@@ -1,6 +1,8 @@
 import {
   sendInteractiveButtons,
+  sendInteractiveCtaUrl,
   sendInteractiveList,
+  sendInteractiveObject,
   sendMediaMessage,
   sendTextMessage,
   type InteractiveButton,
@@ -17,6 +19,7 @@ import {
 } from '@/lib/whatsapp/phone-utils'
 import { supabaseAdmin } from './admin-client'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
+import { catalogMessage, catalogProblems, parseCatalog } from '@/lib/whatsapp/catalog'
 import { engineSendSocial, resolveSocialTarget } from '@/lib/social/send'
 
 // ------------------------------------------------------------
@@ -174,7 +177,7 @@ interface SendMediaEngineArgs {
   userId: string
   conversationId: string
   contactId: string
-  kind: MediaKind
+  kind: MediaKind | 'sticker'
   /** Public URL Meta fetches at send time. */
   link: string
   caption?: string
@@ -202,7 +205,11 @@ export async function engineSendMedia(
       db,
       args.accountId,
       social,
-      { kind: 'media', mediaKind: args.kind, url: args.link },
+      {
+        kind: 'media',
+        mediaKind: args.kind === 'sticker' ? 'image' : args.kind,
+        url: args.link,
+      },
       { caption: args.caption },
     )
   }
@@ -276,8 +283,10 @@ export async function engineSendMedia(
   const { error: msgErr } = await db.from('messages').insert({
     conversation_id: args.conversationId,
     sender_type: 'bot',
-    content_type: args.kind,
+    // The content_type CHECK has no 'sticker'; it renders as an image.
+    content_type: args.kind === 'sticker' ? 'image' : args.kind,
     content_text: args.caption ?? null,
+    media_url: args.link,
     message_id: waMessageId,
     status: 'sent',
   })
@@ -357,7 +366,157 @@ export async function engineSendInteractiveList(
   return sendInteractiveViaMeta({ ...args, kind: 'list' })
 }
 
+/**
+ * Send a message with a button that opens a web page. Instagram and
+ * Messenger have no such button, so there the link goes out as text.
+ */
+export async function engineSendCtaUrl(
+  args: SendCtaUrlEngineArgs,
+): Promise<{ whatsapp_message_id: string }> {
+  return sendInteractiveViaMeta({ ...args, kind: 'cta_url' })
+}
+
+interface Recipient {
+  accountId: string
+  userId: string
+  conversationId: string
+  contactId: string
+}
+
+/** Send a published WhatsApp Flow ("form"). The answer comes back with the
+ *  id of the `wa_form_sends` row, which says who was asked and by which run. */
+export async function engineSendForm(
+  args: Recipient & {
+    formId: string
+    flowRunId?: string
+    bodyText: string
+    footerText?: string
+    buttonText: string
+  },
+): Promise<{ whatsapp_message_id: string }> {
+  const db = supabaseAdmin()
+  const { data: form, error } = await db
+    .from('wa_forms')
+    .select('id, name, status, meta_flow_id, has_endpoint')
+    .eq('id', args.formId)
+    .eq('account_id', args.accountId)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  if (!form) throw new Error('the WhatsApp Flow was deleted')
+  if (form.status !== 'published' || !form.meta_flow_id) {
+    throw new Error(`the WhatsApp Flow "${form.name}" is not published`)
+  }
+  const { data: sent, error: sendError } = await db
+    .from('wa_form_sends')
+    .insert({
+      account_id: args.accountId,
+      form_id: form.id,
+      contact_id: args.contactId,
+      conversation_id: args.conversationId,
+      flow_run_id: args.flowRunId ?? null,
+    })
+    .select('id')
+    .single()
+  if (sendError || !sent) throw new Error(sendError?.message ?? 'could not prepare the form')
+  try {
+    return await sendInteractiveViaMeta({
+      ...args,
+      kind: 'object',
+      what: 'WhatsApp Flows',
+      interactive: {
+        type: 'flow',
+        body: { text: args.bodyText },
+        ...(args.footerText && { footer: { text: args.footerText } }),
+        action: {
+          name: 'flow',
+          parameters: {
+            flow_message_version: '3',
+            flow_token: sent.id,
+            flow_id: form.meta_flow_id,
+            flow_cta: args.buttonText,
+            flow_action: form.has_endpoint ? 'data_exchange' : 'navigate',
+          },
+        },
+      },
+      shown: {
+        kind: 'buttons',
+        body: args.bodyText,
+        footer: args.footerText,
+        buttons: [{ id: 'form', title: args.buttonText }],
+      },
+    })
+  } catch (err) {
+    // Never reached the customer, so it doesn't count as sent.
+    await db.from('wa_form_sends').delete().eq('id', sent.id)
+    throw err
+  }
+}
+
+/** Send the catalog, or some of its products. */
+export async function engineSendCatalog(
+  args: Recipient & { config: Record<string, unknown> },
+): Promise<{ whatsapp_message_id: string }> {
+  const problem = catalogProblems(args.config)[0]
+  if (problem) throw new Error(problem.message)
+  const config = parseCatalog(args.config)
+  let catalogId: string | null = null
+  let names: string[] = []
+  if (config.mode === 'products') {
+    const { data, error } = await supabaseAdmin()
+      .from('catalog_products')
+      .select('retailer_id, name, catalog_id')
+      .eq('account_id', args.accountId)
+      .order('last_seen_at', { ascending: false })
+    if (error) throw new Error(error.message)
+    const all = (data ?? []) as { retailer_id: string; name: string | null; catalog_id: string | null }[]
+    const chosen = config.products!.map((id) => all.find((p) => p.retailer_id === id))
+    if (chosen.some((p) => !p)) {
+      throw new Error('a chosen product was removed from Settings → Catalog products')
+    }
+    // A WhatsApp number has one catalog, so one known id serves them all.
+    catalogId = chosen.find((p) => p?.catalog_id)?.catalog_id ?? all.find((p) => p.catalog_id)?.catalog_id ?? null
+    if (!catalogId) throw new Error('add the catalog ID in Settings → Catalog products')
+    names = chosen.map((p) => p!.name || p!.retailer_id)
+  }
+  return sendInteractiveViaMeta({
+    ...args,
+    kind: 'object',
+    what: 'Catalogs',
+    bodyText: config.text,
+    interactive: catalogMessage(config, catalogId),
+    shown: {
+      kind: 'buttons',
+      header: config.mode === 'products' ? config.header_text || undefined : undefined,
+      body: names.length ? `${config.text}\n\n${names.map((n) => `• ${n}`).join('\n')}` : config.text,
+      footer: config.footer_text || undefined,
+      buttons: [{ id: 'catalog', title: names.length ? 'View items' : 'View catalog' }],
+    },
+  })
+}
+
+interface SendObjectArgs extends Recipient {
+  bodyText: string
+  interactive: Record<string, unknown>
+  /** How the inbox shows it. */
+  shown: InteractiveMessagePayload
+  /** Named when the chat isn't on WhatsApp. */
+  what: string
+}
+
+interface SendCtaUrlEngineArgs {
+  accountId: string
+  userId: string
+  conversationId: string
+  contactId: string
+  bodyText: string
+  footerText?: string
+  buttonText: string
+  url: string
+}
+
 type SendInput =
+  | (SendObjectArgs & { kind: 'object' })
+  | (SendCtaUrlEngineArgs & { kind: 'cta_url' })
   | (SendInteractiveButtonsEngineArgs & { kind: 'buttons' })
   | (SendInteractiveListEngineArgs & { kind: 'list' })
 
@@ -368,7 +527,16 @@ async function sendInteractiveViaMeta(
 
   // Instagram / Messenger: buttons and list rows become quick replies.
   const social = await resolveSocialTarget(db, input.accountId, input.conversationId)
-  if (social) {
+  // What the inbox shows for a link button, and what social channels get.
+  const linkText =
+    input.kind === 'cta_url' ? `${input.bodyText}\n\n${input.buttonText}: ${input.url}` : ''
+  if (social && input.kind === 'cta_url') {
+    return engineSendSocial(db, input.accountId, social, { kind: 'text', text: linkText })
+  }
+  if (social && input.kind === 'object') {
+    throw new Error(`${input.what} can only be sent on WhatsApp`)
+  }
+  if (social && input.kind !== 'cta_url' && input.kind !== 'object') {
     const payload =
       input.kind === 'buttons'
         ? {
@@ -431,6 +599,27 @@ async function sendInteractiveViaMeta(
       })
       return r.messageId
     }
+    if (input.kind === 'object') {
+      const r = await sendInteractiveObject({
+        phoneNumberId: config.phone_number_id,
+        accessToken,
+        to: phone,
+        interactive: input.interactive,
+      })
+      return r.messageId
+    }
+    if (input.kind === 'cta_url') {
+      const r = await sendInteractiveCtaUrl({
+        phoneNumberId: config.phone_number_id,
+        accessToken,
+        to: phone,
+        bodyText: input.bodyText,
+        footerText: input.footerText,
+        buttonText: input.buttonText,
+        url: input.url,
+      })
+      return r.messageId
+    }
     const r = await sendInteractiveList({
       phoneNumberId: config.phone_number_id,
       accessToken,
@@ -480,8 +669,12 @@ async function sendInteractiveViaMeta(
   // when their reply arrives. We DO persist the structured payload so
   // the inbox thread re-renders the buttons/rows the bot sent (round-
   // trip), matching the composer + automation send paths.
-  const interactivePayload: InteractiveMessagePayload =
-    input.kind === 'buttons'
+  const interactivePayload: InteractiveMessagePayload | null =
+    input.kind === 'cta_url'
+      ? null
+      : input.kind === 'object'
+      ? input.shown
+      : input.kind === 'buttons'
       ? {
           kind: 'buttons',
           body: input.bodyText,
@@ -501,8 +694,8 @@ async function sendInteractiveViaMeta(
   const { error: msgErr } = await db.from('messages').insert({
     conversation_id: input.conversationId,
     sender_type: 'bot',
-    content_type: 'interactive',
-    content_text: input.bodyText,
+    content_type: interactivePayload ? 'interactive' : 'text',
+    content_text: interactivePayload ? input.bodyText : linkText,
     interactive_payload: interactivePayload,
     message_id: waMessageId,
     status: 'sent',
@@ -524,8 +717,8 @@ async function sendInteractiveViaMeta(
     conversation_id: input.conversationId,
     contact_id: input.contactId,
     whatsapp_message_id: waMessageId,
-    content_type: 'interactive',
-    text: input.bodyText,
+    content_type: interactivePayload ? 'interactive' : 'text',
+    text: interactivePayload ? input.bodyText : linkText,
     sender_type: 'bot',
   })
 

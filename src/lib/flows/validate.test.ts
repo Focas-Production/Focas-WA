@@ -406,6 +406,22 @@ describe("validateFlowForActivation — nodes", () => {
     ).toBe(true);
   });
 
+  it.each([
+    ["send_form", "next_node_key"],
+    ["send_form", "default_next"],
+    ["google_sheet", "next_node_key"],
+    ["google_sheet", "error_next"],
+    ["webhook", "error_next"],
+    ["send_catalog", "next_node_key"],
+    ["collect_utm", "next_node_key"],
+  ])("follows %s.%s to the next step", (node_type, key) => {
+    const reached = reachableFromEntry("a", [
+      { node_key: "a", node_type, config: { [key]: "b" } },
+      { node_key: "b", node_type: "end", config: {} },
+    ]);
+    expect([...reached]).toEqual(["a", "b"]);
+  });
+
   it("doesn't crash on unknown node_type — flags it", () => {
     const nodes = [
       { node_key: "s", node_type: "wibble", config: {} },

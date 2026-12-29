@@ -17,11 +17,22 @@ import type {
   WaitStepConfig,
   CreateDealStepConfig,
   AssignConversationStepConfig,
+  ReplyMaterial,
+  RuleFilters,
+  SendMaterialStepConfig,
+  SequenceStepConfig,
+  StartAiStepConfig,
+  StartFlowStepConfig,
 } from '@/types'
+import { loadAgent } from '@/lib/ai/agents'
 import { supabaseAdmin } from './admin-client'
 import { addContactTagIfAbsent } from '@/lib/contacts/tag-write'
 import { MAX_TAG_CHAIN_DEPTH, getTagChainDepth } from '@/lib/contacts/tag-chain'
 import { engineSendText, engineSendTemplate, engineSendInteractive } from './meta-send'
+import { engineSendCatalog } from '@/lib/flows/meta-send'
+import { sendReplyMaterial } from './default-replies'
+import { matchesKeywords } from './keyword-match'
+import { findOrCreateConversationRow } from '@/lib/whatsapp/resolve-conversation'
 import { ackInboundWithTyping } from '@/lib/whatsapp/typing-ack'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
@@ -64,15 +75,28 @@ export interface DispatchInput {
   context?: AutomationContext
 }
 
+/** What a dispatch did, so the caller can decide on fallbacks. */
+export interface DispatchOutcome {
+  /** A message went out to the contact. */
+  replied: boolean
+  /** A rule asked for the AI agent to take over. */
+  startAi: boolean
+}
+
+function emptyOutcome(): DispatchOutcome {
+  return { replied: false, startAi: false }
+}
+
 /**
  * Fire all active automations matching the given trigger for an
- * account.
+ * account, in the order the user arranged them.
  *
  * Must never throw — callers use fire-and-forget from the webhook.
  * All errors are caught and logged; per-automation failures are
  * recorded into automation_logs with status='failed'.
  */
-export async function runAutomationsForTrigger(input: DispatchInput): Promise<void> {
+export async function runAutomationsForTrigger(input: DispatchInput): Promise<DispatchOutcome> {
+  const outcome = emptyOutcome()
   try {
     const db = supabaseAdmin()
 
@@ -92,11 +116,11 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
         .maybeSingle()
       if (ownErr) {
         console.error('[automations] contact ownership check failed:', ownErr)
-        return
+        return outcome
       }
       if (!owned) {
         console.warn('[automations] contact not in account, refusing dispatch', input.contactId)
-        return
+        return outcome
       }
     }
 
@@ -106,17 +130,19 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
       .eq('account_id', input.accountId)
       .eq('trigger_type', input.triggerType)
       .eq('is_active', true)
+      .order('sort_order', { ascending: true })
 
     if (error) {
       console.error('[automations] fetch failed:', error)
-      return
+      return outcome
     }
-    if (!automations || automations.length === 0) return
+    if (!automations || automations.length === 0) return outcome
 
     for (const automation of automations as Automation[]) {
       if (!triggerMatches(automation, input.context)) continue
       try {
-        await executeAutomation(automation, input)
+        if (!(await passesFilters(automation, input))) continue
+        await executeAutomation(automation, input, outcome)
       } catch (err) {
         console.error('[automations] execute failed:', automation.id, err)
       }
@@ -124,6 +150,7 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
   } catch (err) {
     console.error('[automations] dispatch failed:', err)
   }
+  return outcome
 }
 
 /**
@@ -169,6 +196,7 @@ export async function resumePendingExecution(pending: {
       startPosition: pending.next_step_position,
       logId: pending.log_id,
       triggerEvent: 'resumed_wait',
+      outcome: emptyOutcome(),
     })
     await markPending(pending.id, 'done')
   } catch (err) {
@@ -181,7 +209,11 @@ export async function resumePendingExecution(pending: {
 // Internal execution
 // ------------------------------------------------------------
 
-async function executeAutomation(automation: Automation, input: DispatchInput) {
+async function executeAutomation(
+  automation: Automation,
+  input: DispatchInput,
+  outcome: DispatchOutcome,
+) {
   const db = supabaseAdmin()
 
   const { data: log, error: logErr } = await db
@@ -216,6 +248,7 @@ async function executeAutomation(automation: Automation, input: DispatchInput) {
     startPosition: 0,
     logId: log.id,
     triggerEvent: input.triggerType,
+    outcome,
   })
 
   // Atomic counter update via the SQL function from migration 007.
@@ -239,6 +272,9 @@ interface ExecuteArgs {
   startPosition: number
   logId: string | null
   triggerEvent: string
+  outcome: DispatchOutcome
+  /** Set by runStep for `{{contact.…}}` placeholders. */
+  contact?: Record<string, unknown> | null
 }
 
 async function executeStepsFrom(args: ExecuteArgs): Promise<void> {
@@ -374,8 +410,49 @@ async function ackTypingOnce(args: ExecuteArgs): Promise<void> {
   })
 }
 
+/**
+ * Run one rule action outside a rule. Chatbot steps that do the same job
+ * (send a template, assign, update the contact, …) go through here, so both
+ * builders behave identically. Throws when the action fails.
+ */
+export async function runSingleAction(args: {
+  accountId: string
+  userId: string
+  contactId: string
+  conversationId: string
+  stepType: AutomationStep['step_type']
+  config: Record<string, unknown>
+  vars?: Record<string, unknown>
+}): Promise<string> {
+  return runStep(
+    { step_type: args.stepType, step_config: args.config } as unknown as AutomationStep,
+    {
+      automation: { account_id: args.accountId, user_id: args.userId } as Automation,
+      contactId: args.contactId,
+      context: { conversation_id: args.conversationId, vars: args.vars },
+      parentStepId: null,
+      branch: null,
+      startPosition: 0,
+      logId: null,
+      triggerEvent: 'chatbot',
+      outcome: emptyOutcome(),
+    },
+  )
+}
+
 async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string> {
   const db = supabaseAdmin()
+  // Looked up only when a text uses it, and fresh each time: an earlier step
+  // may have changed the contact.
+  if (args.contactId && JSON.stringify(step.step_config ?? {}).includes('contact.')) {
+    const { data } = await db
+      .from('contacts')
+      .select('name, phone, email, company')
+      .eq('id', args.contactId)
+      .eq('account_id', args.automation.account_id)
+      .maybeSingle()
+    args.contact = data
+  }
 
   switch (step.step_type) {
     case 'send_message': {
@@ -392,6 +469,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         contactId: args.contactId,
         text,
       })
+      args.outcome.replied = true
       return `sent via Meta (${whatsapp_message_id})`
     }
 
@@ -413,7 +491,112 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         contactId: args.contactId,
         payload,
       })
+      args.outcome.replied = true
       return `interactive sent via Meta (${whatsapp_message_id})`
+    }
+
+    case 'send_catalog': {
+      if (!args.contactId) throw new Error('send_catalog needs a contact')
+      const cfg = step.step_config as Record<string, unknown>
+      const { whatsapp_message_id } = await engineSendCatalog({
+        accountId: args.automation.account_id,
+        userId: args.automation.user_id,
+        conversationId: await resolveConversationId(args),
+        contactId: args.contactId,
+        config: { ...cfg, text: interpolate(String(cfg.text ?? ''), args) },
+      })
+      args.outcome.replied = true
+      return `catalog sent via Meta (${whatsapp_message_id})`
+    }
+
+    case 'send_material': {
+      const cfg = step.step_config as SendMaterialStepConfig
+      if (!args.contactId) throw new Error('send_material needs a contact')
+      if (!cfg.material_id) throw new Error('send_material needs a reply material')
+      const { data, error } = await db
+        .from('reply_materials')
+        .select('*')
+        .eq('id', cfg.material_id)
+        .eq('account_id', args.automation.account_id)
+        .maybeSingle()
+      if (error) throw new Error(`reply material lookup failed: ${error.message}`)
+      if (!data) throw new Error('the reply material was deleted')
+      const id = await sendMaterial(data as ReplyMaterial, args)
+      args.outcome.replied = true
+      return `"${(data as ReplyMaterial).name}" sent via Meta (${id})`
+    }
+
+    case 'start_flow': {
+      const cfg = step.step_config as StartFlowStepConfig
+      if (!args.contactId) throw new Error('start_flow needs a contact')
+      if (!cfg.flow_id) throw new Error('start_flow needs a chatbot')
+      const conversationId = await resolveConversationId(args)
+      // Loaded lazily: the flow engine imports this module through the
+      // tag dispatcher, and most runs never start a chatbot.
+      const { startFlowForContact } = await import('@/lib/flows/engine')
+      const started = await startFlowForContact({
+        accountId: args.automation.account_id,
+        flowId: cfg.flow_id,
+        contactId: args.contactId,
+        conversationId,
+        inboundMessageId: args.context.inbound_message_id,
+      })
+      if (!started.ok) throw new Error(started.error)
+      args.outcome.replied = true
+      return 'chatbot started'
+    }
+
+    case 'start_sequence':
+    case 'stop_sequence': {
+      const { sequence_id } = step.step_config as SequenceStepConfig
+      if (!args.contactId) throw new Error(`${step.step_type} needs a contact`)
+      // Loaded lazily: the sequence engine sends through this module.
+      const { startSequence, stopEnrollments } = await import('@/lib/sequences/engine')
+      const accountId = args.automation.account_id
+      if (step.step_type === 'stop_sequence') {
+        const stopped = await stopEnrollments({
+          accountId,
+          contactId: args.contactId,
+          sequenceId: sequence_id || undefined,
+          reason: 'rule',
+        })
+        return stopped ? `stopped ${stopped} sequence(s)` : 'the contact was in no sequence'
+      }
+      if (!sequence_id) throw new Error('start_sequence needs a sequence')
+      return startSequence({
+        accountId,
+        sequenceId: sequence_id,
+        contactId: args.contactId,
+        conversationId: args.context.conversation_id ?? null,
+      })
+    }
+
+    case 'start_ai': {
+      if (!args.contactId) throw new Error('start_ai needs a contact')
+      const cfg = step.step_config as StartAiStepConfig
+      let agentName = 'the AI agent'
+      if (cfg.ai_agent_id) {
+        const agent = await loadAgent(db, args.automation.account_id, cfg.ai_agent_id)
+        if (!agent) throw new Error('the AI agent no longer exists')
+        if (!agent.is_active) throw new Error(`the AI agent "${agent.name}" is switched off`)
+        agentName = agent.name
+      }
+      const conversationId = await resolveConversationId(args)
+      // The AI only answers unassigned chats, so hand it the thread and
+      // give it a fresh reply allowance.
+      const { error } = await db
+        .from('conversations')
+        .update({
+          ai_autoreply_disabled: false,
+          ai_reply_count: 0,
+          assigned_agent_id: null,
+          ai_agent_id: cfg.ai_agent_id || null,
+        })
+        .eq('id', conversationId)
+        .eq('account_id', args.automation.account_id)
+      if (error) throw new Error(`could not hand over to AI: ${error.message}`)
+      args.outcome.startAi = true
+      return `handed to ${agentName}`
     }
 
     case 'send_template': {
@@ -422,24 +605,9 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (!cfg.template_name) throw new Error('send_template needs template_name')
       const conversationId = await resolveConversationId(args)
       await ackTypingOnce(args)
-      // Meta templates use positional {{1}}, {{2}}, … placeholders, so
-      // we MUST emit params in strict numeric order. Lexicographic sort
-      // of "1", "2", …, "10" yields "1", "10", "2", … which silently
-      // scrambles every template with ≥10 variables.
-      const params = cfg.variables
-        ? Object.keys(cfg.variables)
-            .sort((a, b) => {
-              const na = Number(a)
-              const nb = Number(b)
-              const aNum = Number.isFinite(na)
-              const bNum = Number.isFinite(nb)
-              if (aNum && bNum) return na - nb
-              if (aNum) return -1
-              if (bNum) return 1
-              return a.localeCompare(b)
-            })
-            .map((k) => String(cfg.variables![k]))
-        : []
+      const variables = Object.fromEntries(
+        Object.entries(cfg.variables ?? {}).map(([k, v]) => [k, interpolate(String(v), args)]),
+      )
       const { whatsapp_message_id } = await engineSendTemplate({
         accountId: args.automation.account_id,
         userId: args.automation.user_id,
@@ -447,9 +615,10 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         contactId: args.contactId,
         templateName: cfg.template_name,
         language: cfg.language,
-        params,
+        variables,
         automationId: args.automation.id,
       })
+      args.outcome.replied = true
       return `template sent via Meta (${whatsapp_message_id})`
     }
 
@@ -474,7 +643,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         return `tag ${cfg.tag_id} added; tag_added dispatch skipped at depth ${depth}`
       }
 
-      await runAutomationsForTrigger({
+      const chained = await runAutomationsForTrigger({
         accountId: args.automation.account_id,
         triggerType: 'tag_added',
         contactId: args.contactId,
@@ -487,6 +656,8 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
           },
         },
       })
+      args.outcome.replied ||= chained.replied
+      args.outcome.startAi ||= chained.startAi
       return `tag ${cfg.tag_id} added and tag_added dispatched`
     }
 
@@ -508,22 +679,28 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (!args.contactId) throw new Error('assign_conversation needs a contact')
       let agentId = cfg.agent_id
       if (cfg.mode === 'round_robin') {
-        // Pick any member of the account. The existing implementation
-        // only ever returned the automation's author; preserving that
-        // shape until a real round-robin algorithm replaces it.
-        const { data: profiles } = await db
-          .from('profiles')
-          .select('user_id')
-          .eq('account_id', args.automation.account_id)
-          .limit(1)
-        agentId = profiles?.[0]?.user_id
+        const { data, error } = await db.rpc('claim_next_account_member', {
+          p_account_id: args.automation.account_id,
+        })
+        if (error) throw new Error(`round robin failed: ${error.message}`)
+        agentId = (data as string | null) ?? undefined
+      } else if (cfg.mode === 'team') {
+        if (!cfg.team_id) throw new Error('assign_conversation needs a team')
+        const { data, error } = await db.rpc('claim_next_team_member', {
+          p_account_id: args.automation.account_id,
+          p_team_id: cfg.team_id,
+        })
+        if (error) throw new Error(`team routing failed: ${error.message}`)
+        agentId = (data as string | null) ?? undefined
+        if (!agentId) throw new Error('the team was deleted or has no members who can reply')
       }
       if (!agentId) return 'no agent resolved'
-      await db
+      const { error: assignErr } = await db
         .from('conversations')
         .update({ assigned_agent_id: agentId })
         .eq('account_id', args.automation.account_id)
         .eq('contact_id', args.contactId)
+      if (assignErr) throw new Error(`assignment failed: ${assignErr.message}`)
       return `assigned to ${agentId}`
     }
 
@@ -673,6 +850,16 @@ async function resolveConversationId(args: ExecuteArgs): Promise<string> {
     .limit(1)
   if (error) throw new Error(`conversation lookup failed: ${error.message}`)
   const data = rows?.[0]
+  if (!data?.id && args.automation.trigger_type === 'time_based') {
+    // A schedule targets a tagged audience, which usually includes
+    // imported contacts who have never written in. Open their chat.
+    return findOrCreateConversationRow(
+      supabaseAdmin(),
+      args.automation.account_id,
+      args.contactId,
+      args.automation.user_id,
+    )
+  }
   if (!data?.id) {
     const prefix = args.triggerEvent === 'tag_added'
       ? 'tag_added automation cannot send'
@@ -686,13 +873,7 @@ export function triggerMatches(automation: Automation, ctx: AutomationContext | 
   if (automation.trigger_type === 'keyword_match') {
     const cfg = automation.trigger_config as KeywordMatchTriggerConfig
     if (!cfg?.keywords || cfg.keywords.length === 0) return false
-    const text = (ctx?.message_text ?? '').toString()
-    if (!text) return false
-    const haystack = cfg.case_sensitive ? text : text.toLowerCase()
-    return cfg.keywords.some((raw) => {
-      const k = cfg.case_sensitive ? raw : raw.toLowerCase()
-      return cfg.match_type === 'exact' ? haystack === k : haystack.includes(k)
-    })
+    return matchesKeywords((ctx?.message_text ?? '').toString(), cfg)
   }
 
   // Match on the tapped button / list-row id (exact). Lets multi-step
@@ -716,7 +897,50 @@ export function triggerMatches(automation: Automation, ctx: AutomationContext | 
   return true
 }
 
-async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): Promise<boolean> {
+/** The rule's optional "continue only if" block: any group, all of it. */
+async function passesFilters(automation: Automation, input: DispatchInput): Promise<boolean> {
+  const filters = (automation.trigger_config as { filters?: RuleFilters } | null)?.filters
+  const groups = Array.isArray(filters) ? filters.filter((g) => g?.length > 0) : []
+  if (groups.length === 0) return true
+
+  const args = {
+    automation,
+    contactId: input.contactId ?? null,
+    context: input.context ?? {},
+  }
+  for (const group of groups) {
+    let all = true
+    for (const condition of group) {
+      if (!(await evaluateCondition(condition, args))) {
+        all = false
+        break
+      }
+    }
+    if (all) return true
+  }
+  return false
+}
+
+/** Send one library item. Returns Meta's message id. */
+async function sendMaterial(material: ReplyMaterial, args: ExecuteArgs): Promise<string> {
+  const target = {
+    accountId: args.automation.account_id,
+    userId: args.automation.user_id,
+    conversationId: await resolveConversationId(args),
+    contactId: args.contactId!,
+  }
+  await ackTypingOnce(args)
+  return sendReplyMaterial(material, target, interpolate(material.content_text ?? '', args))
+}
+
+type ConditionArgs = Pick<ExecuteArgs, 'automation' | 'contactId' | 'context'>
+
+async function evaluateCondition(cfg: ConditionStepConfig, args: ConditionArgs): Promise<boolean> {
+  const met = await conditionHolds(cfg, args)
+  return cfg.negate ? !met : met
+}
+
+async function conditionHolds(cfg: ConditionStepConfig, args: ConditionArgs): Promise<boolean> {
   const db = supabaseAdmin()
   switch (cfg.subject) {
     case 'tag_presence': {
@@ -733,6 +957,18 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
     }
     case 'contact_field': {
       if (!args.contactId || !cfg.operand) return false
+      if (cfg.operand.startsWith('custom:')) {
+        // The inner join keeps the read inside this account.
+        const { data } = await db
+          .from('contact_custom_values')
+          .select('value, custom_fields!inner(account_id)')
+          .eq('contact_id', args.contactId)
+          .eq('custom_field_id', cfg.operand.slice('custom:'.length))
+          .eq('custom_fields.account_id', args.automation.account_id)
+          .maybeSingle()
+        const stored = (data as { value?: unknown } | null)?.value
+        return stored != null && String(stored) === String(cfg.value ?? '')
+      }
       // Scope to the account so the condition can't be turned into a
       // cross-tenant read oracle via the service-role client.
       const { data } = await db
@@ -748,6 +984,8 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
       const text = (args.context.message_text ?? '').toString()
       return text.toLowerCase().includes((cfg.value ?? '').toLowerCase())
     }
+    case 'keyword':
+      return matchesKeywords((args.context.message_text ?? '').toString(), cfg)
     case 'time_of_day':
       // operand form "HH:mm-HH:mm" in cfg.timezone (server clock when unset).
       return isWithinTimeWindow(cfg.operand, new Date(), cfg.timezone)
@@ -765,6 +1003,7 @@ function interpolate(s: string, args: ExecuteArgs): string {
   return s.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key) => {
     const [ns, prop] = String(key).split('.')
     if (ns === 'message' && prop === 'text') return String(args.context.message_text ?? '')
+    if (ns === 'contact' && prop) return String(args.contact?.[prop] ?? '')
     if (ns === 'vars' && prop) return String(args.context.vars?.[prop] ?? '')
     return ''
   })

@@ -10,7 +10,7 @@
  */
 
 const META_API_VERSION = 'v21.0'
-const META_API_BASE = `https://graph.facebook.com/${META_API_VERSION}`
+export const META_API_BASE = `https://graph.facebook.com/${META_API_VERSION}`
 const TEMPLATE_SEND_TIMEOUT_MS = 30_000
 
 export interface MetaSendResult {
@@ -521,7 +521,8 @@ export interface SendMediaMessageArgs {
   phoneNumberId: string
   accessToken: string
   to: string
-  kind: MediaKind
+  /** Stickers are .webp and take no caption. */
+  kind: MediaKind | 'sticker'
   /** Public URL Meta fetches at send time. */
   link: string
   /** Optional caption — Meta caps at 1024 chars. Documents + images + videos accept it; audio does NOT. */
@@ -554,7 +555,7 @@ export async function sendMediaMessage(
   // either yields a 400. image/video/document accept a caption; only
   // document accepts a filename.
   const media: Record<string, unknown> = { link }
-  if (caption && kind !== 'audio') media.caption = caption
+  if (caption && kind !== 'audio' && kind !== 'sticker') media.caption = caption
   if (kind === 'document' && filename) media.filename = filename
 
   const body: Record<string, unknown> = {
@@ -1185,6 +1186,87 @@ export async function sendInteractiveButtons(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    await throwMetaError(response, `Meta API error: ${response.status}`)
+  }
+  const data = await response.json()
+  return { messageId: data.messages[0].id }
+}
+
+export interface SendCtaUrlArgs {
+  phoneNumberId: string
+  accessToken: string
+  to: string
+  bodyText: string
+  footerText?: string
+  /** Text on the button (≤ 20 chars per Meta). */
+  buttonText: string
+  /** Page the button opens. */
+  url: string
+}
+
+/** Send a message with one button that opens a web page. */
+export async function sendInteractiveCtaUrl(args: SendCtaUrlArgs): Promise<MetaSendResult> {
+  validateInteractiveBody(args.bodyText)
+  validateInteractiveHeaderFooter(undefined, args.footerText)
+  if (!args.buttonText || args.buttonText.length > INTERACTIVE_LIMITS.buttonTitleMaxLength) {
+    throw new Error(
+      `Link button text must be 1-${INTERACTIVE_LIMITS.buttonTitleMaxLength} characters.`
+    )
+  }
+  if (!/^https?:\/\//i.test(args.url)) {
+    throw new Error('Link button needs a full web address.')
+  }
+  const response = await fetch(`${META_API_BASE}/${args.phoneNumberId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${args.accessToken}`,
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: args.to,
+      type: 'interactive',
+      interactive: {
+        type: 'cta_url',
+        body: { text: args.bodyText },
+        ...(args.footerText && { footer: { text: args.footerText } }),
+        action: {
+          name: 'cta_url',
+          parameters: { display_text: args.buttonText, url: args.url },
+        },
+      },
+    }),
+  })
+  if (!response.ok) {
+    await throwMetaError(response, `Meta API error: ${response.status}`)
+  }
+  const data = await response.json()
+  return { messageId: data.messages[0].id }
+}
+
+/** Send an `interactive` object built elsewhere (WhatsApp Flows, catalog). */
+export async function sendInteractiveObject(args: {
+  phoneNumberId: string
+  accessToken: string
+  to: string
+  interactive: Record<string, unknown>
+}): Promise<MetaSendResult> {
+  const response = await fetch(`${META_API_BASE}/${args.phoneNumberId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${args.accessToken}`,
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: args.to,
+      type: 'interactive',
+      interactive: args.interactive,
+    }),
   })
   if (!response.ok) {
     await throwMetaError(response, `Meta API error: ${response.status}`)

@@ -1,27 +1,27 @@
-"use client";
+'use client';
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
-  Workflow,
-  Plus,
-  Trash2,
-  Pencil,
+  FileText,
+  HelpCircle,
   Loader2,
   MessageSquare,
-  PlayCircle,
-  PauseCircle,
-  Archive,
-  HelpCircle,
+  Plus,
+  Search,
+  Upload,
   UserPlus,
-  FileText,
-} from "lucide-react";
+  Workflow,
+} from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { toast } from 'sonner';
 
-import { useTranslations } from "next-intl";
-import { useCan } from "@/hooks/use-can";
-import { Button } from "@/components/ui/button";
-import { GatedButton } from "@/components/ui/gated-button";
+import {
+  ChatbotList,
+  type ChatbotRow,
+  type ChatbotStats,
+} from '@/components/flows/chatbot-list';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -29,412 +29,357 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
-
-/**
- * Flows list page.
- *
- * Open to every authenticated user. Flows is in soft-GA — the "Beta"
- * chip in the header is the only remaining signal that the surface
- * is new. The previous per-account beta gate was removed in PR #134.
- */
-
-interface FlowRow {
-  id: string;
-  name: string;
-  description: string | null;
-  status: "draft" | "active" | "archived";
-  trigger_type: "keyword" | "first_inbound_message" | "manual";
-  trigger_config: { keywords?: string[] } | Record<string, unknown>;
-  execution_count: number;
-  last_executed_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-const STATUS_LABELS = (t: ReturnType<typeof useTranslations>): Record<FlowRow["status"], string> => ({
-  draft: t("statusDraft"),
-  active: t("statusActive"),
-  archived: t("statusArchived"),
-});
-
-const STATUS_COLORS: Record<FlowRow["status"], string> = {
-  draft: "border-border bg-muted text-muted-foreground",
-  active: "border-emerald-600/40 bg-emerald-500/10 text-emerald-300",
-  archived: "border-border bg-muted/50 text-muted-foreground",
-};
+} from '@/components/ui/dialog';
+import { GatedButton } from '@/components/ui/gated-button';
+import { Input } from '@/components/ui/input';
+import { useCan } from '@/hooks/use-can';
+import { MAX_IMPORT_BYTES } from '@/lib/flows/transfer';
+import { cn } from '@/lib/utils';
 
 interface TemplateSummary {
   slug: string;
   name: string;
   description: string;
-  icon: "MessageSquare" | "HelpCircle" | "UserPlus";
-  trigger_type: string;
+  icon: string;
   node_count: number;
 }
 
-const TEMPLATE_ICONS = {
+const TEMPLATE_ICONS: Record<string, typeof FileText> = {
   MessageSquare,
   HelpCircle,
   UserPlus,
-} as const;
+};
 
-export default function FlowsPage() {
+/** Error text from the API, or the given fallback. */
+async function failure(res: Response, fallback: string): Promise<Error> {
+  const json = await res.json().catch(() => null);
+  return new Error(json?.error ?? fallback);
+}
+
+export default function ChatbotsPage() {
   const router = useRouter();
-  const canCreate = useCan("send-messages");
-  const t = useTranslations("Flows.list");
-  const [flows, setFlows] = useState<FlowRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [creating, setCreating] = useState(false);
+  const canEdit = useCan('send-messages');
+  const t = useTranslations('Flows.list');
+  const [flows, setFlows] = useState<ChatbotRow[]>([]);
+  const [stats, setStats] = useState<Map<string, ChatbotStats>>(new Map());
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<'yours' | 'library'>('yours');
+  const [query, setQuery] = useState('');
+  const [name, setName] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [flowsRes, statsRes, templatesRes] = await Promise.all([
+        fetch('/api/flows', { cache: 'no-store' }),
+        fetch('/api/flows/stats', { cache: 'no-store' }),
+        fetch('/api/flows/templates'),
+      ]);
+      if (!flowsRes.ok) throw new Error(String(flowsRes.status));
+      setFlows((await flowsRes.json()).flows ?? []);
+      // The list is still useful without its numbers.
+      if (statsRes.ok) {
+        const rows = (await statsRes.json()).stats as (ChatbotStats & {
+          flow_id: string;
+        })[];
+        setStats(new Map(rows.map((r) => [r.flow_id, r])));
+      }
+      if (templatesRes.ok) {
+        setTemplates((await templatesRes.json()).templates ?? []);
+      }
+    } catch {
+      toast.error(t('loadError'));
+    } finally {
+      setLoading(false);
+    }
+  }, [t]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const [flowsRes, tmplRes] = await Promise.all([
-          fetch("/api/flows"),
-          fetch("/api/flows/templates"),
-        ]);
-        if (!flowsRes.ok) {
-          throw new Error(`Failed to load flows: ${flowsRes.status}`);
-        }
-        const flowsJson = (await flowsRes.json()) as { flows: FlowRow[] };
-        if (!cancelled) setFlows(flowsJson.flows ?? []);
-        // Templates endpoint is forward-looking — if it 404s on an
-        // older deployment, gracefully fall through.
-        if (tmplRes.ok) {
-          const tmplJson = (await tmplRes.json()) as {
-            templates: TemplateSummary[];
-          };
-          if (!cancelled) setTemplates(tmplJson.templates ?? []);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          console.error(err);
-          toast.error(t("loadError"));
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    void load();
+  }, [load]);
 
-  async function handleCreate() {
-    if (!newName.trim()) return;
-    setCreating(true);
-    try {
-      const res = await fetch("/api/flows", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: newName.trim(),
-          trigger_type: "keyword",
-          trigger_config: { keywords: [] },
-        }),
-      });
-      if (!res.ok) throw new Error(`Create failed: ${res.status}`);
-      const json = (await res.json()) as { flow: FlowRow };
-      setCreateOpen(false);
-      setNewName("");
-      router.push(`/flows/${json.flow.id}`);
-    } catch (err) {
-      console.error(err);
-      toast.error(t("createError"));
-    } finally {
-      setCreating(false);
-    }
-  }
-
-  async function handleUseTemplate(slug: string) {
-    setCreating(true);
-    try {
-      const res = await fetch("/api/flows", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ template_slug: slug }),
-      });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        throw new Error(json.error ?? `Clone failed: ${res.status}`);
-      }
-      const json = (await res.json()) as { flow: FlowRow };
-      setCreateOpen(false);
-      router.push(`/flows/${json.flow.id}`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : t("cloneError");
-      toast.error(msg);
-    } finally {
-      setCreating(false);
-    }
-  }
-
-  async function handleDelete(flow: FlowRow) {
-    const yes = window.confirm(t("deleteConfirm", { name: flow.name }));
-    if (!yes) return;
-    try {
-      const res = await fetch(`/api/flows/${flow.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error(`Delete failed: ${res.status}`);
-      setFlows((prev) => prev.filter((f) => f.id !== flow.id));
-      toast.success(t("deleteSuccess"));
-    } catch (err) {
-      console.error(err);
-      toast.error(t("deleteError"));
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return flows;
+    return flows.filter((f) =>
+      [f.name, f.description ?? '', ...(f.trigger_config?.keywords ?? [])].some(
+        (text) => text.toLowerCase().includes(q)
+      )
     );
-  }
+  }, [flows, query]);
+
+  /** Run one create-like request, then open the new chatbot. */
+  const create = async (url: string, body: string, fallback: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      if (!res.ok) throw await failure(res, fallback);
+      const { flow } = (await res.json()) as { flow: ChatbotRow };
+      router.push(`/flows/${flow.id}`);
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : fallback);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createBlank = () => {
+    if (!name?.trim() || busy) return;
+    void create(
+      '/api/flows',
+      JSON.stringify({
+        name: name.trim(),
+        trigger_type: 'keyword',
+        trigger_config: { keywords: [] },
+      }),
+      t('createError')
+    );
+  };
+
+  const importFile = async (file: File) => {
+    if (file.size > MAX_IMPORT_BYTES) {
+      toast.error(t('importTooLarge'));
+      return;
+    }
+    if (await create('/api/flows/import', await file.text(), t('importError'))) {
+      toast.success(t('importSuccess'));
+    }
+  };
+
+  const duplicate = async (flow: ChatbotRow) => {
+    try {
+      const res = await fetch(`/api/flows/${flow.id}/duplicate`, {
+        method: 'POST',
+      });
+      if (!res.ok) throw await failure(res, t('duplicateError'));
+      toast.success(t('duplicateSuccess'));
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('duplicateError'));
+    }
+  };
+
+  const remove = async (flow: ChatbotRow) => {
+    if (!window.confirm(t('deleteConfirm', { name: flow.name }))) return;
+    try {
+      const res = await fetch(`/api/flows/${flow.id}`, { method: 'DELETE' });
+      if (!res.ok) throw await failure(res, t('deleteError'));
+      setFlows((prev) => prev.filter((f) => f.id !== flow.id));
+      toast.success(t('deleteSuccess'));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('deleteError'));
+    }
+  };
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold text-foreground">{t("title")}</h1>
-            <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
-              {t("beta")}
-            </span>
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("description")}
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold">{t('title')}</h1>
+          <p className="text-muted-foreground mt-1 text-sm">
+            {t('description')}
           </p>
         </div>
-        <GatedButton
-          canAct={canCreate}
-          gateReason="create flows"
-          onClick={() => setCreateOpen(true)}
-        >
-          <Plus className="h-4 w-4" />
-          {t("newFlow")}
-        </GatedButton>
+        <div className="flex gap-2">
+          <GatedButton
+            canAct={canEdit}
+            gateReason="import chatbots"
+            variant="outline"
+            disabled={busy}
+            onClick={() => fileRef.current?.click()}
+          >
+            <Upload className="h-4 w-4" />
+            {t('import')}
+          </GatedButton>
+          <GatedButton
+            canAct={canEdit}
+            gateReason="create chatbots"
+            onClick={() => setName('')}
+          >
+            <Plus className="h-4 w-4" />
+            {t('newFlow')}
+          </GatedButton>
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          aria-label={t('import')}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void importFile(file);
+          }}
+        />
       </header>
 
-      {flows.length === 0 ? (
-        <EmptyState
-          onCreate={() => setCreateOpen(true)}
-          canCreate={canCreate}
-          t={t}
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {flows.map((flow) => (
-            <FlowCard
-              key={flow.id}
-              flow={flow}
-              onEdit={() => router.push(`/flows/${flow.id}`)}
-              onDelete={() => handleDelete(flow)}
-              t={t}
-            />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          className="border-border bg-muted inline-flex rounded-lg border p-0.5"
+        >
+          {(['yours', 'library'] as const).map((id) => (
+            <button
+              key={id}
+              role="tab"
+              type="button"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={cn(
+                'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                tab === id
+                  ? 'bg-card text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t(id === 'yours' ? 'tabYours' : 'tabLibrary')}
+              {id === 'yours' && !loading && (
+                <span className="text-muted-foreground ml-1.5 text-xs">
+                  {flows.length}
+                </span>
+              )}
+            </button>
           ))}
         </div>
-      )}
-
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        {/* `sm:max-w-4xl` not `max-w-4xl` — shadcn's DialogContent has
-            `sm:max-w-sm` baked into its default classes. Without the
-            sm: prefix our override applies at base only and the
-            sm-scoped 384px wins at every real desktop breakpoint. */}
-        <DialogContent className="sm:max-w-4xl bg-popover text-popover-foreground">
-          <DialogHeader>
-            <DialogTitle>{t("createTitle")}</DialogTitle>
-            <DialogDescription className="text-muted-foreground">
-              {t("createDesc")}
-            </DialogDescription>
-          </DialogHeader>
-
-          {templates.length > 0 && (
-            <div className="space-y-3">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                {t("startTemplate")}
-              </p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {templates.map((template) => {
-                  const Icon = TEMPLATE_ICONS[template.icon] ?? FileText;
-                  return (
-                    <button
-                      key={template.slug}
-                      type="button"
-                      onClick={() => handleUseTemplate(template.slug)}
-                      disabled={creating}
-                      className="flex flex-col gap-2.5 rounded-lg border border-border bg-background p-4 text-left transition-colors hover:border-primary/40 hover:bg-muted disabled:opacity-50"
-                    >
-                      <Icon className="h-5 w-5 text-primary" />
-                      <span className="text-sm font-semibold text-popover-foreground">
-                        {template.name}
-                      </span>
-                      <span className="text-xs leading-relaxed text-muted-foreground">
-                        {template.description}
-                      </span>
-                      <span className="mt-auto border-t border-border pt-2 text-[11px] text-muted-foreground">
-                        {t("nodeCount", { count: template.node_count })}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-2 border-t border-border pt-4">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">
-              {t("startBlank")}
-            </p>
+        {tab === 'yours' && flows.length > 0 && (
+          <div className="relative w-full sm:w-72">
+            <Search className="text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
             <Input
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder={t("placeholderName")}
-              className="bg-muted"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleCreate();
-              }}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('search')}
+              aria-label={t('search')}
+              className="bg-card pl-9"
             />
           </div>
+        )}
+      </div>
 
+      {loading ? (
+        <div className="flex justify-center py-20">
+          <Loader2 className="text-muted-foreground h-6 w-6 animate-spin" />
+        </div>
+      ) : tab === 'library' ? (
+        <section>
+          <p className="text-muted-foreground mb-4 text-sm">
+            {t('libraryDesc')}
+          </p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {templates.map((tpl) => {
+              const Icon = TEMPLATE_ICONS[tpl.icon] ?? FileText;
+              return (
+                <article
+                  key={tpl.slug}
+                  className="border-border bg-card flex flex-col rounded-xl border p-5"
+                >
+                  <span className="bg-primary-soft text-primary flex h-10 w-10 items-center justify-center rounded-lg">
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <h2 className="mt-3 font-semibold">{tpl.name}</h2>
+                  <p className="text-muted-foreground mt-1 text-sm">
+                    {tpl.description}
+                  </p>
+                  <div className="mt-auto flex items-center justify-between pt-4">
+                    <span className="text-muted-foreground text-xs">
+                      {t('nodeCount', { count: tpl.node_count })}
+                    </span>
+                    <GatedButton
+                      canAct={canEdit}
+                      gateReason="create chatbots"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() =>
+                        void create(
+                          '/api/flows',
+                          JSON.stringify({ template_slug: tpl.slug }),
+                          t('cloneError')
+                        )
+                      }
+                    >
+                      {t('use')}
+                    </GatedButton>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : flows.length === 0 ? (
+        <div className="border-border bg-card/50 flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
+          <span className="bg-muted flex h-14 w-14 items-center justify-center rounded-full">
+            <Workflow className="text-muted-foreground h-6 w-6" />
+          </span>
+          <h2 className="mt-4 font-medium">{t('emptyTitle')}</h2>
+          <p className="text-muted-foreground mt-1 max-w-md text-sm">
+            {t('emptyDesc')}
+          </p>
+          <GatedButton
+            canAct={canEdit}
+            gateReason="create chatbots"
+            onClick={() => setName('')}
+            className="mt-5"
+          >
+            <Plus className="h-4 w-4" />
+            {t('createFirst')}
+          </GatedButton>
+        </div>
+      ) : shown.length === 0 ? (
+        <p className="text-muted-foreground py-16 text-center text-sm">
+          {t('noMatch', { query: query.trim() })}
+        </p>
+      ) : (
+        <ChatbotList
+          flows={shown}
+          stats={stats}
+          canEdit={canEdit}
+          onDuplicate={(f) => void duplicate(f)}
+          onDelete={(f) => void remove(f)}
+        />
+      )}
+
+      <Dialog open={name !== null} onOpenChange={(o) => !o && setName(null)}>
+        <DialogContent className="bg-popover text-popover-foreground">
+          <DialogHeader>
+            <DialogTitle>{t('createTitle')}</DialogTitle>
+            <DialogDescription className="text-muted-foreground">
+              {t('createDesc')}
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            value={name ?? ''}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && createBlank()}
+            placeholder={t('placeholderName')}
+            aria-label={t('nameLabel')}
+            maxLength={200}
+            className="bg-muted"
+          />
           <DialogFooter>
             <Button
               variant="ghost"
-              onClick={() => setCreateOpen(false)}
-              disabled={creating}
+              onClick={() => setName(null)}
+              disabled={busy}
             >
-              {t("cancel")}
+              {t('cancel')}
             </Button>
-            <Button onClick={handleCreate} disabled={!newName.trim() || creating}>
-              {creating && <Loader2 className="h-4 w-4 animate-spin" />}
-              {t("createBlank")}
+            <Button onClick={createBlank} disabled={!name?.trim() || busy}>
+              {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+              {t('createBlank')}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
   );
-}
-
-function EmptyState({
-  onCreate,
-  canCreate,
-  t,
-}: {
-  onCreate: () => void;
-  canCreate: boolean;
-  t: ReturnType<typeof useTranslations>;
-}) {
-  return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card/50 px-6 py-16 text-center">
-      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-muted">
-        <Workflow className="h-6 w-6 text-muted-foreground" />
-      </div>
-      <h2 className="mt-4 text-base font-medium text-foreground">
-        {t("emptyTitle")}
-      </h2>
-      <p className="mt-1 max-w-md text-sm text-muted-foreground">
-        {t("emptyDesc")}
-      </p>
-      <GatedButton
-        canAct={canCreate}
-        gateReason="create flows"
-        onClick={onCreate}
-        className="mt-5"
-      >
-        <Plus className="h-4 w-4" />
-        {t("createFirst")}
-      </GatedButton>
-    </div>
-  );
-}
-
-function FlowCard({
-  flow,
-  onEdit,
-  onDelete,
-  t,
-}: {
-  flow: FlowRow;
-  onEdit: () => void;
-  onDelete: () => void;
-  t: ReturnType<typeof useTranslations>;
-}) {
-  const triggerSummary = describeTrigger(flow, t);
-  const StatusIcon =
-    flow.status === "active"
-      ? PlayCircle
-      : flow.status === "archived"
-        ? Archive
-        : PauseCircle;
-  return (
-    <div className="flex flex-col rounded-lg border border-border bg-card p-4 transition-colors hover:border-border">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Workflow className="h-4 w-4 shrink-0 text-primary" />
-          <h3 className="truncate text-sm font-semibold text-foreground">
-            {flow.name}
-          </h3>
-        </div>
-        <Badge
-          variant="outline"
-          className={cn(
-            "shrink-0 gap-1 text-[10px]",
-            STATUS_COLORS[flow.status],
-          )}
-        >
-          <StatusIcon className="h-3 w-3" />
-          {STATUS_LABELS(t)[flow.status]}
-        </Badge>
-      </div>
-
-      <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
-        {flow.description || triggerSummary}
-      </p>
-
-      <div className="mt-4 flex items-center gap-3 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1">
-          <MessageSquare className="h-3 w-3" />
-          {t("runCount", { count: flow.execution_count })}
-        </span>
-      </div>
-
-      <div className="mt-4 flex items-center justify-end gap-2 border-t border-border pt-3">
-        <Button variant="ghost" size="sm" onClick={onEdit}>
-          <Pencil className="h-3.5 w-3.5" />
-          {t("edit")}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onDelete}
-          className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-          {t("delete")}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function describeTrigger(flow: FlowRow, t: ReturnType<typeof useTranslations>): string {
-  if (flow.trigger_type === "keyword") {
-    const keywords = Array.isArray(flow.trigger_config.keywords)
-      ? (flow.trigger_config.keywords as string[])
-      : [];
-    if (keywords.length === 0) return t("triggerKeywordNone");
-    return t("triggerKeyword", { keywords: keywords.join(", ") });
-  }
-  if (flow.trigger_type === "first_inbound_message") {
-    return t("triggerFirstInbound");
-  }
-  return t("triggerManual");
 }

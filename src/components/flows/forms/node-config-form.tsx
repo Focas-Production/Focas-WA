@@ -3,7 +3,8 @@
 /**
  * Per-node configuration form, dispatched by node_type.
  *
- * One component, ten branches. Each branch renders the inputs that
+ * One component, one branch per type (the newer action steps live in
+ * action-forms.tsx). Each branch renders the inputs that
  * map onto the node's `config` JSONB shape (text + buttons for
  * send_buttons, prompt + var_key for collect_input, etc.) and forwards
  * edits up via `onUpdateConfig`.
@@ -47,7 +48,9 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { uploadAccountMedia, MEDIA_MAX_BYTES } from "@/lib/storage/upload-media";
+import { ANSWER_FORMATS } from "@/lib/flows/types";
 import { slugify, type BuilderNode } from "../shared";
+import { ActionForm, Choice, PlaceholderHint } from "./action-forms";
 import { NextNodeRow, NodeKeySelect, TextRow } from "./fields";
 
 /**
@@ -95,6 +98,14 @@ export function NodeConfigForm({
             value={(cfg as { text?: string }).text ?? ""}
             onChange={(v) => onUpdateConfig({ text: v })}
             rows={4}
+          />
+          <PlaceholderHint
+            onInsert={(code) => {
+              const text = (cfg as { text?: string }).text ?? "";
+              onUpdateConfig({
+                text: `${text}${text && !/\s$/.test(text) ? " " : ""}${code}`,
+              });
+            }}
           />
           <NextNodeRow
             value={(cfg as { next_node_key?: string }).next_node_key ?? ""}
@@ -174,6 +185,22 @@ export function NodeConfigForm({
               .
             </p>
           </div>
+          <Choice
+            label={t("answerFormat")}
+            value={(cfg as { validation?: string }).validation ?? "any"}
+            options={ANSWER_FORMATS.map((f) => ({
+              value: f,
+              label: t(`answerFormats.${f}`),
+            }))}
+            onChange={(v) => onUpdateConfig({ validation: v })}
+          />
+          {((cfg as { validation?: string }).validation ?? "any") !== "any" && (
+            <TextRow
+              label={t("invalidText")}
+              value={(cfg as { invalid_text?: string }).invalid_text ?? ""}
+              onChange={(v) => onUpdateConfig({ invalid_text: v })}
+            />
+          )}
           <NextNodeRow
             value={(cfg as { next_node_key?: string }).next_node_key ?? ""}
             allNodes={allNodes}
@@ -222,6 +249,15 @@ export function NodeConfigForm({
           {t("endNodeHelp")}
         </p>
       );
+
+    default:
+      return (
+        <ActionForm
+          node={node}
+          allNodes={allNodes}
+          onUpdateConfig={onUpdateConfig}
+        />
+      );
   }
 }
 
@@ -257,6 +293,7 @@ function OptionHeader({
 
 interface SendButtonsCfg {
   text?: string;
+  default_next?: string;
   footer_text?: string;
   buttons?: Array<{ reply_id: string; title: string; next_node_key: string }>;
 }
@@ -373,6 +410,18 @@ function SendButtonsForm({
           </Button>
         )}
       </div>
+      <div>
+        <NextNodeRow
+          value={cfg.default_next ?? ""}
+          allNodes={allNodes}
+          currentKey={currentKey}
+          onChange={(v) => onUpdateConfig({ default_next: v })}
+          label={t("defaultNext")}
+        />
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          {t("defaultNextHint")}
+        </p>
+      </div>
     </>
   );
 }
@@ -383,6 +432,7 @@ function SendButtonsForm({
 
 interface SendListCfg {
   text?: string;
+  default_next?: string;
   button_label?: string;
   footer_text?: string;
   sections?: Array<{
@@ -611,6 +661,18 @@ function SendListForm({
             {t("addSection")}
           </Button>
         )}
+      </div>
+      <div>
+        <NextNodeRow
+          value={cfg.default_next ?? ""}
+          allNodes={allNodes}
+          currentKey={currentKey}
+          onChange={(v) => onUpdateConfig({ default_next: v })}
+          label={t("defaultNext")}
+        />
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          {t("defaultNextHint")}
+        </p>
       </div>
     </>
   );

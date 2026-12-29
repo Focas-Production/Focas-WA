@@ -222,6 +222,8 @@ export interface Conversation {
    *    handed off, shown to whoever takes the thread over.
    */
   ai_autoreply_disabled?: boolean;
+  /** The named AI agent started in this chat, if any. */
+  ai_agent_id?: string | null;
   ai_reply_count?: number;
   ai_handoff_summary?: string | null;
 }
@@ -541,6 +543,12 @@ export type AutomationStepType =
   | 'send_buttons'
   | 'send_list'
   | 'send_template'
+  | 'send_material'
+  | 'send_catalog'
+  | 'start_flow'
+  | 'start_ai'
+  | 'start_sequence'
+  | 'stop_sequence'
   | 'add_tag'
   | 'remove_tag'
   | 'assign_conversation'
@@ -555,7 +563,7 @@ export type AutomationLogStatus = 'success' | 'partial' | 'failed';
 
 export interface KeywordMatchTriggerConfig {
   keywords: string[];
-  match_type: 'exact' | 'contains';
+  match_type: 'exact' | 'contains' | 'fuzzy';
   case_sensitive?: boolean;
 }
 
@@ -567,7 +575,16 @@ export interface TimeBasedTriggerConfig {
   /** Cron expression or simple HH:mm string; engine can accept either. */
   schedule: string;
   timezone?: string;
+  /** Contacts carrying this tag each get one run. */
+  audience_tag_id?: string;
 }
+
+/**
+ * Extra "continue only if" conditions, available on every trigger as
+ * `trigger_config.filters`: the rule runs when ANY group has ALL of its
+ * conditions met. Absent or empty = no filter.
+ */
+export type RuleFilters = ConditionStepConfig[][];
 
 export interface InteractiveReplyTriggerConfig {
   /** Button / list-row ids to match, exact. Any one matching fires. */
@@ -605,8 +622,44 @@ export interface TagStepConfig {
 }
 
 export interface AssignConversationStepConfig {
-  mode: 'specific' | 'round_robin';
+  /** `round_robin` rotates the whole account, `team` rotates one team. */
+  mode: 'specific' | 'round_robin' | 'team';
   agent_id?: string;
+  team_id?: string;
+}
+
+export interface SendMaterialStepConfig {
+  material_id: string;
+}
+
+export interface StartAiStepConfig {
+  /** `ai_agents.id`; empty → the account's general assistant. */
+  ai_agent_id?: string;
+}
+
+export interface SequenceStepConfig {
+  /** `sequences.id`. For stop_sequence, empty → every sequence. */
+  sequence_id?: string;
+}
+
+export interface StartFlowStepConfig {
+  flow_id: string;
+}
+
+// Reply material — reusable text / media replies (migration 061)
+export type ReplyMaterialKind = 'text' | 'document' | 'image' | 'video' | 'sticker';
+
+export interface ReplyMaterial {
+  id: string;
+  account_id: string;
+  user_id: string | null;
+  name: string;
+  kind: ReplyMaterialKind;
+  content_text: string | null;
+  media_url: string | null;
+  filename: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface UpdateContactFieldStepConfig {
@@ -638,6 +691,7 @@ export type ConditionSubject =
   | 'contact_field'
   | 'tag_presence'
   | 'message_content'
+  | 'keyword'
   | 'time_of_day';
 
 export interface ConditionStepConfig {
@@ -649,6 +703,11 @@ export interface ConditionStepConfig {
   /** time_of_day only: IANA zone the window is read in (e.g. "Asia/Kolkata").
    *  Unset on conditions saved before this existed → server clock. */
   timezone?: string;
+  /** keyword only. */
+  keywords?: string[];
+  match_type?: 'exact' | 'contains' | 'fuzzy';
+  /** Invert the result ("does not have tag"). */
+  negate?: boolean;
 }
 
 export interface SendWebhookStepConfig {
@@ -662,6 +721,10 @@ export type AutomationStepConfig =
   | SendButtonsStepConfig
   | SendListStepConfig
   | SendTemplateStepConfig
+  | SendMaterialStepConfig
+  | StartFlowStepConfig
+  | StartAiStepConfig
+  | SequenceStepConfig
   | TagStepConfig
   | AssignConversationStepConfig
   | UpdateContactFieldStepConfig
@@ -686,6 +749,10 @@ export interface Automation {
   trigger_type: AutomationTriggerType;
   trigger_config: AutomationTriggerConfig;
   is_active: boolean;
+  /** Rules run lowest first (migration 061). */
+  sort_order?: number;
+  /** Next due time; `time_based` rules only. */
+  next_run_at?: string | null;
   execution_count: number;
   last_executed_at?: string | null;
   created_at: string;

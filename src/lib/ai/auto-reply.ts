@@ -1,4 +1,5 @@
 import { supabaseAdmin } from './admin-client'
+import { loadAgent } from './agents'
 import { loadAiConfig } from './config'
 import { buildConversationContext } from './context'
 import { retrieveKnowledge } from './knowledge'
@@ -24,6 +25,10 @@ interface DispatchArgs {
    *  that message) while the LLM generates. Optional: older callers
    *  omitting it just skip the indicator. */
   inboundMessageId?: string
+  /** What the account's rules did with this same inbound. When given, the
+   *  AI stays silent only if a rule actually replied. When omitted, it
+   *  stays silent if any message-level rule is active at all. */
+  rules?: { replied: boolean; startAi: boolean }
 }
 
 /**
@@ -35,7 +40,9 @@ interface DispatchArgs {
  * or slow LLM call must not affect the webhook's 200 to Meta.
  *
  * Eligibility gates (any → silent no-op):
- *   - AI off / auto-reply disabled for the account
+ *   - AI off for the account
+ *   - auto-reply off, unless a rule or chatbot started a named agent here
+ *   - that named agent is switched off
  *   - a human agent is assigned (they own the thread)
  *   - auto-reply was disabled for this conversation (prior handoff)
  *   - the per-conversation reply cap is reached
@@ -47,20 +54,21 @@ interface DispatchArgs {
  */
 export async function dispatchInboundToAiReply(
   args: DispatchArgs,
-): Promise<void> {
+): Promise<boolean> {
   const {
     accountId,
     conversationId,
     contactId,
     configOwnerUserId,
     inboundMessageId,
+    rules,
   } = args
 
   try {
     const db = supabaseAdmin()
 
     const config = await loadAiConfig(db, accountId)
-    if (!config || !config.autoReplyEnabled) return
+    if (!config) return false
 
     // Deterministic, user-configured responders win over the LLM — the
     // caller already excludes messages a Flow consumed. Message-level
@@ -70,29 +78,43 @@ export async function dispatchInboundToAiReply(
     // avoid double-texting the customer. (Relationship triggers like
     // `first_inbound_message` don't count — they're not per-message
     // auto-responders.)
-    const { data: autoResponders } = await db
-      .from('automations')
-      .select('id')
-      .eq('account_id', accountId)
-      .eq('is_active', true)
-      .in('trigger_type', ['new_message_received', 'keyword_match'])
-      .limit(1)
-    if (autoResponders && autoResponders.length > 0) return
+    if (rules) {
+      if (rules.replied && !rules.startAi) return false
+    } else {
+      const { data: autoResponders } = await db
+        .from('automations')
+        .select('id')
+        .eq('account_id', accountId)
+        .eq('is_active', true)
+        .in('trigger_type', ['new_message_received', 'keyword_match'])
+        .limit(1)
+      if (autoResponders && autoResponders.length > 0) return false
+    }
 
     const { data: conv, error: convErr } = await db
       .from('conversations')
-      .select('assigned_agent_id, ai_autoreply_disabled, ai_reply_count')
+      .select(
+        'assigned_agent_id, ai_autoreply_disabled, ai_reply_count, ai_agent_id',
+      )
       .eq('id', conversationId)
       .maybeSingle()
-    if (convErr || !conv) return
-    if (conv.assigned_agent_id) return // a human owns this thread
-    if (conv.ai_autoreply_disabled) return // handed off / turned off here
+    if (convErr || !conv) return false
+    // "Auto-reply" is about answering every chat. An agent someone started
+    // in this chat on purpose answers regardless.
+    if (!config.autoReplyEnabled && !conv.ai_agent_id) return false
+    if (conv.assigned_agent_id) return false // a human owns this thread
+    if (conv.ai_autoreply_disabled) return false // handed off / turned off here
     // Cheap early-out; the authoritative cap check is the atomic claim
     // below (this read can race a concurrent inbound).
-    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
+    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return false
+
+    const agent = conv.ai_agent_id
+      ? await loadAgent(db, accountId, conv.ai_agent_id)
+      : null
+    if (conv.ai_agent_id && !agent?.is_active) return false
 
     const messages = await buildConversationContext(db, conversationId)
-    if (messages.length === 0) return
+    if (messages.length === 0) return false
 
     // Account-wide throttle on the shared BYO key. The per-conversation
     // cap bounds one thread; this bounds a burst across many threads (a
@@ -107,7 +129,7 @@ export async function dispatchInboundToAiReply(
       console.warn(
         `[ai auto-reply] account ${accountId} hit the per-account rate limit — skipping this inbound.`,
       )
-      return
+      return false
     }
 
     // Every eligibility gate has passed — a reply is genuinely coming,
@@ -127,12 +149,15 @@ export async function dispatchInboundToAiReply(
       accountId,
       config,
       latestUserMessage(messages),
+      undefined,
+      agent?.id,
     )
 
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
       knowledge,
+      agent,
     })
 
     const { text, handoff, usage } = await generateReply({
@@ -177,7 +202,7 @@ export async function dispatchInboundToAiReply(
         update.assigned_agent_id = config.handoffAgentId
       }
       await db.from('conversations').update(update).eq('id', conversationId)
-      return
+      return false
     }
 
     // Atomically claim a reply slot: the cap check + increment happen in
@@ -198,9 +223,9 @@ export async function dispatchInboundToAiReply(
       // service role, or the migration not applied. Log it loudly: a
       // silent return makes "auto-reply never fires" undiagnosable.
       console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
-      return
+      return false
     }
-    if (claimed !== true) return // lost the per-conversation cap race
+    if (claimed !== true) return false // lost the per-conversation cap race
 
     await engineSendText({
       accountId,
@@ -210,7 +235,9 @@ export async function dispatchInboundToAiReply(
       text,
       aiGenerated: true,
     })
+    return true
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err)
+    return false
   }
 }

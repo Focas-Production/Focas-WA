@@ -29,6 +29,11 @@ import {
   Workflow,
   X,
   Zap,
+  Library,
+  ClipboardList,
+  ListOrdered,
+  SlidersHorizontal,
+  Split,
 } from "lucide-react";
 import type { AccountRole } from "@/lib/auth/roles";
 
@@ -91,6 +96,8 @@ interface NavItem {
    * Purely informational — doesn't affect routing or access.
    */
   beta?: boolean;
+  /** Starts a labelled group: this row and the ones after it. */
+  section?: string;
 }
 
 const navItems: NavItem[] = [
@@ -102,10 +109,15 @@ const navItems: NavItem[] = [
   { href: "/contacts", labelKey: "contacts", icon: Users },
   { href: "/pipelines", labelKey: "pipelines", icon: GitBranch },
   { href: "/broadcasts", labelKey: "broadcasts", icon: Radio },
-  { href: "/automations", labelKey: "automations", icon: Zap },
+  { href: "/automations", labelKey: "automations", icon: Zap, section: "automation" },
   { href: "/comment-automations", labelKey: "commentAutomations", icon: MessageCircleReply },
   { href: "/flows", labelKey: "flows", icon: Workflow, beta: true },
+  { href: "/whatsapp-flows", labelKey: "whatsappFlows", icon: ClipboardList },
+  { href: "/sequences", labelKey: "sequences", icon: ListOrdered },
   { href: "/agents", labelKey: "aiAgents", icon: Bot },
+  { href: "/reply-materials", labelKey: "replyMaterials", icon: Library },
+  { href: "/routing", labelKey: "routing", icon: Split },
+  { href: "/default-actions", labelKey: "defaultActions", icon: SlidersHorizontal },
 ];
 
 const bottomNavItems = [
@@ -234,6 +246,11 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
 
               return (
                 <li key={item.href}>
+                  {item.section && (
+                    <p className="px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                      {t(`sections.${item.section}`)}
+                    </p>
+                  )}
                   <Link
                     href={item.href}
                     className={cn(

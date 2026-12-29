@@ -17,20 +17,34 @@
  */
 
 import {
+  Bell,
+  Bot,
+  CircleDot,
+  ExternalLink,
+  FileText,
   Flag,
   GitFork,
+  Hourglass,
   Inbox,
   ListChecks,
   ListPlus,
+  Megaphone,
   MessageCircle,
   Paperclip,
+  ClipboardList,
+  Sheet,
+  ShoppingBag,
   PlayCircle,
   Tag,
+  UserPen,
   UserPlus,
+  Users,
+  Webhook,
   Workflow,
 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import type { FlowNodeType } from '@/lib/flows/types';
 
 // ============================================================
 // Node-type union — single source of truth for every place the UI
@@ -40,17 +54,7 @@ import { cn } from '@/lib/utils';
 // two is always a bug.
 // ============================================================
 
-export type NodeType =
-  | 'start'
-  | 'send_message'
-  | 'send_buttons'
-  | 'send_list'
-  | 'send_media'
-  | 'collect_input'
-  | 'condition'
-  | 'set_tag'
-  | 'handoff'
-  | 'end';
+export type NodeType = FlowNodeType;
 
 export interface BuilderNode {
   node_key: string;
@@ -77,12 +81,13 @@ export interface BuilderNode {
 // the canvas, so `start` is just the entry point under Flow control.
 // ------------------------------------------------------------
 
-export type NodeCategory = 'messaging' | 'logic' | 'flow';
+export type NodeCategory = 'messaging' | 'logic' | 'actions' | 'flow';
 
 /** Category labels + the order they render in the add-step menu. */
 export const NODE_CATEGORIES: { id: NodeCategory; label: string }[] = [
   { id: 'messaging', label: 'Messaging' },
   { id: 'logic', label: 'Logic & data' },
+  { id: 'actions', label: 'Actions' },
   { id: 'flow', label: 'Flow control' },
 ];
 
@@ -150,7 +155,105 @@ export const NODE_META: Record<
     icon: Tag,
     color: 'text-pink-400',
     blurb: 'Adds or removes a contact tag',
+    category: 'actions',
+  },
+  send_template: {
+    label: 'Send template',
+    icon: FileText,
+    color: 'text-lime-400',
+    blurb: 'Sends an approved WhatsApp template',
+    category: 'messaging',
+  },
+  send_cta_url: {
+    label: 'Link button',
+    icon: ExternalLink,
+    color: 'text-blue-400',
+    blurb: 'Message with a button that opens a web page',
+    category: 'messaging',
+  },
+  send_form: {
+    label: 'WhatsApp Flow',
+    icon: ClipboardList,
+    color: 'text-emerald-400',
+    blurb: 'Sends a form and keeps the answers',
+    category: 'messaging',
+  },
+  send_catalog: {
+    label: 'Catalog',
+    icon: ShoppingBag,
+    color: 'text-orange-400',
+    blurb: 'Sends your catalog or chosen products',
+    category: 'messaging',
+  },
+  collect_utm: {
+    label: 'Collect UTM',
+    icon: Megaphone,
+    color: 'text-pink-400',
+    blurb: 'Keeps the ad or link the customer came from',
     category: 'logic',
+  },
+  google_sheet: {
+    label: 'Google Sheets',
+    icon: Sheet,
+    color: 'text-green-400',
+    blurb: 'Adds, finds or updates a row',
+    category: 'actions',
+  },
+  delay: {
+    label: 'Time delay',
+    icon: Hourglass,
+    color: 'text-yellow-400',
+    blurb: 'Waits before the next step',
+    category: 'logic',
+  },
+  update_contact: {
+    label: 'Update contact',
+    icon: UserPen,
+    color: 'text-orange-400',
+    blurb: 'Saves a detail on the contact',
+    category: 'actions',
+  },
+  assign: {
+    label: 'Assign chat',
+    icon: Users,
+    color: 'text-violet-400',
+    blurb: 'Gives the chat to a team or teammate',
+    category: 'actions',
+  },
+  chat_status: {
+    label: 'Chat status',
+    icon: CircleDot,
+    color: 'text-green-400',
+    blurb: 'Opens, holds, or closes the chat',
+    category: 'actions',
+  },
+  subscription: {
+    label: 'Subscribe',
+    icon: Bell,
+    color: 'text-rose-400',
+    blurb: 'Opts the contact in or out of campaigns',
+    category: 'actions',
+  },
+  webhook: {
+    label: 'Webhook',
+    icon: Webhook,
+    color: 'text-purple-400',
+    blurb: 'Calls your own system',
+    category: 'actions',
+  },
+  start_flow: {
+    label: 'Start chatbot',
+    icon: Workflow,
+    color: 'text-emerald-400',
+    blurb: 'Continues in another chatbot',
+    category: 'flow',
+  },
+  ai_handover: {
+    label: 'AI agent',
+    icon: Bot,
+    color: 'text-sky-400',
+    blurb: 'Lets the AI agent answer',
+    category: 'flow',
   },
   handoff: {
     label: 'Handoff to agent',
@@ -205,6 +308,20 @@ const NODE_HUE: Record<NodeType, { l: number; c: number; h: number }> = {
   collect_input: { l: 0.65, c: 0.1, h: 185 }, // teal — capture
   condition: { l: 0.72, c: 0.15, h: 65 }, // amber — a fork in the road
   set_tag: { l: 0.65, c: 0.15, h: 350 }, // pink
+  send_template: { l: 0.62, c: 0.14, h: 130 },
+  send_cta_url: { l: 0.6, c: 0.15, h: 240 },
+  send_form: { l: 0.62, c: 0.13, h: 178 },
+  send_catalog: { l: 0.68, c: 0.15, h: 55 },
+  collect_utm: { l: 0.63, c: 0.15, h: 335 },
+  google_sheet: { l: 0.6, c: 0.14, h: 145 },
+  delay: { l: 0.72, c: 0.13, h: 85 },
+  update_contact: { l: 0.66, c: 0.15, h: 45 },
+  assign: { l: 0.6, c: 0.16, h: 305 },
+  chat_status: { l: 0.62, c: 0.13, h: 150 },
+  subscription: { l: 0.65, c: 0.15, h: 5 },
+  webhook: { l: 0.6, c: 0.15, h: 320 },
+  start_flow: { l: 0.6, c: 0.12, h: 172 },
+  ai_handover: { l: 0.62, c: 0.14, h: 225 },
   handoff: { l: 0.65, c: 0.17, h: 16 }, // rose — hands off
   end: { l: 0.55, c: 0.01, h: 260 }, // neutral grey — terminal
 };
@@ -307,9 +424,16 @@ export function truncate(s: string, max = 80): string {
 
 export function summarizeNode(
   node: BuilderNode,
-  t?: (key: string, values?: Record<string, string | number>) => string
+  t?: (key: string, values?: Record<string, string | number>) => string,
+  /** id → name for tags, teams, chatbots, …, once loaded. */
+  names?: Map<string, string>
 ): string | null {
   const cfg = node.config;
+  const str = (key: string) =>
+    typeof cfg[key] === 'string' ? (cfg[key] as string).trim() : '';
+  const say = (key: string, values?: Record<string, string | number>) =>
+    t ? t(key, values) : key;
+  const named = (key: string) => names?.get(str(key)) ?? '';
   switch (node.node_type) {
     case 'start':
     case 'end':
@@ -391,7 +515,7 @@ export function summarizeNode(
             : 'var';
       const subjectStr =
         subject === 'tag'
-          ? t ? t('hasTag', { tag: truncate(subjectKey, 24) }) : `has tag ${truncate(subjectKey, 24)}`
+          ? t ? t('hasTag', { tag: truncate(names?.get(subjectKey) ?? subjectKey, 24) }) : `has tag ${truncate(subjectKey, 24)}`
           : `${subject}.${subjectKey}`;
       const op =
         cfg.operator === 'equals'
@@ -417,9 +541,63 @@ export function summarizeNode(
       // short prefix of the UUID so users can disambiguate between
       // multiple set_tag nodes at a glance.
       return tagId
-        ? t ? t('tagPicked', { mode, tag: tagId.slice(0, 8) }) : `${mode} tag ${tagId.slice(0, 8)}…`
+        ? t ? t('tagPicked', { mode, tag: names?.get(tagId) ?? `${tagId.slice(0, 8)}…` }) : `${mode} tag ${tagId.slice(0, 8)}…`
         : t ? t('tagNone', { mode }) : `${mode} tag (none picked)`;
     }
+    case 'send_template':
+      return str('template_name') || null;
+    case 'send_cta_url':
+      return str('text')
+        ? `${truncate(str('text'), 50)} · ${str('button_text')}`
+        : null;
+    case 'send_form':
+      return str('form_id')
+        ? `${named('form_id') || '…'}${str('text') ? ` · ${truncate(str('text'), 40)}` : ''}`
+        : null;
+    case 'send_catalog':
+      return str('text')
+        ? cfg.mode === 'products'
+          ? `${truncate(str('text'), 40)} · ${say('productCount', { count: Array.isArray(cfg.products) ? cfg.products.length : 0 })}`
+          : truncate(str('text'))
+        : null;
+    case 'collect_utm':
+      return 'vars.utm_source, …';
+    case 'google_sheet':
+      return str('spreadsheet')
+        ? `${say(`sheet_${str('operation') || 'append'}`)}${str('sheet') ? ` · ${str('sheet')}` : ''}`
+        : null;
+    case 'update_contact': {
+      const field = str('field');
+      if (!field || !str('value')) return null;
+      const label = ['name', 'email', 'company'].includes(field)
+        ? say(`field_${field}`)
+        : named('field') || say('contactField');
+      return `${label} → ${truncate(str('value'), 40)}`;
+    }
+    case 'assign':
+      if (cfg.mode === 'round_robin') return say('assignRoundRobin');
+      if (cfg.mode === 'team') {
+        return str('team_id')
+          ? say('assignTo', { name: named('team_id') || '…' })
+          : null;
+      }
+      return str('agent_id')
+        ? say('assignTo', { name: named('agent_id') || '…' })
+        : null;
+    case 'chat_status':
+      return str('status') ? say(`status_${str('status')}`) : null;
+    case 'subscription':
+      return say(cfg.mode === 'unsubscribe' ? 'unsubscribe' : 'subscribe');
+    case 'webhook':
+      return str('url') ? `${str('method')} ${truncate(str('url'), 60)}` : null;
+    case 'delay':
+      return Number(cfg.amount) > 0
+        ? say(`wait_${str('unit') || 'minutes'}`, { count: Number(cfg.amount) })
+        : null;
+    case 'start_flow':
+      return str('flow_id') ? named('flow_id') || '…' : null;
+    case 'ai_handover':
+      return named('ai_agent_id') || (str('text') ? truncate(str('text')) : null);
     case 'handoff': {
       const note = typeof cfg.note === 'string' ? cfg.note : '';
       return note.length > 0 ? truncate(note) : null;

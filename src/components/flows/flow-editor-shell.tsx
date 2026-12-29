@@ -29,6 +29,8 @@ import { GitFork, List } from "lucide-react";
 import { FlowBuilder } from "./flow-builder";
 import { FlowCanvas } from "./flow-canvas";
 import { FlowEditorProvider } from "./flow-editor-state";
+import { PerformanceProvider, PerformanceToggle } from "./performance";
+import { StepOptionsProvider } from "./step-options";
 import { EditorHeader } from "./header";
 import { ValidationPanel } from "./validation-panel";
 import { cn } from "@/lib/utils";
@@ -87,57 +89,64 @@ export function FlowEditorShell({ initialFlow, initialNodes }: Props) {
   };
 
   return (
-    <FlowEditorProvider initialFlow={initialFlow} initialNodes={initialNodes}>
-      <div className="flex h-full min-h-0 flex-col">
-        <EditorHeader />
+    <StepOptionsProvider>
+      <PerformanceProvider flowId={initialFlow.id}>
+        <FlowEditorProvider initialFlow={initialFlow} initialNodes={initialNodes}>
+          <div className="flex min-h-full flex-col md:h-full md:min-h-0">
+            <EditorHeader />
 
-        {/* ---- mode row: view toggle + usage hint ----
-            Omitted entirely on mobile (canvas is unavailable there and
-            the hint is about the toggle's views), so there's no empty
-            band above the stage on small screens. */}
-        {!isMobile && (
-          <div className="flex items-center gap-4 px-6 py-3.5">
-            <div
-              role="group"
-              aria-label="Editor view"
-              className="inline-flex gap-0.5 rounded-lg border border-border bg-muted p-0.5"
-            >
-              <SegButton
-                active={effectiveView === "canvas"}
-                onClick={() => choose("canvas")}
-                icon={<GitFork className="h-3.5 w-3.5" />}
-                label={t("canvasView")}
-              />
-              <SegButton
-                active={effectiveView === "list"}
-                onClick={() => choose("list")}
-                icon={<List className="h-3.5 w-3.5" />}
-                label={t("listView")}
-              />
+            {/* ---- mode row: view toggle + usage hint ----
+                Omitted entirely on mobile (canvas is unavailable there and
+                the hint is about the toggle's views), so there's no empty
+                band above the stage on small screens. */}
+            {!isMobile && (
+              <div className="flex items-center gap-4 px-6 py-3.5">
+                <div
+                  role="group"
+                  aria-label="Editor view"
+                  className="inline-flex gap-0.5 rounded-lg border border-border bg-muted p-0.5"
+                >
+                  <SegButton
+                    active={effectiveView === "canvas"}
+                    onClick={() => choose("canvas")}
+                    icon={<GitFork className="h-3.5 w-3.5" />}
+                    label={t("canvasView")}
+                  />
+                  <SegButton
+                    active={effectiveView === "list"}
+                    onClick={() => choose("list")}
+                    icon={<List className="h-3.5 w-3.5" />}
+                    label={t("listView")}
+                  />
+                </div>
+                <p className="text-[13px] text-muted-foreground">
+                  {t(effectiveView === "canvas" ? "canvasHint" : "listHint")}
+                </p>
+                <div className="ml-auto shrink-0">
+                  <PerformanceToggle />
+                </div>
+              </div>
+            )}
+
+            {/* ---- stage: the active view, owning its own overflow ---- */}
+            <div className="relative mx-0 min-h-[70dvh] flex-1 overflow-hidden md:mx-6 md:min-h-0 rounded-xl border border-border bg-card-2">
+              {effectiveView === "canvas" ? (
+                <FlowCanvas />
+              ) : (
+                <div className="absolute inset-0 overflow-y-auto">
+                  <FlowBuilder />
+                </div>
+              )}
             </div>
-            <p className="text-[13px] text-muted-foreground">
-              {t(effectiveView === "canvas" ? "canvasHint" : "listHint")}
-            </p>
+
+            {/* ---- validation / activate-readiness bar ---- */}
+            <div className="pb-5 pt-3 md:px-6">
+              <ValidationPanel />
+            </div>
           </div>
-        )}
-
-        {/* ---- stage: the active view, owning its own overflow ---- */}
-        <div className="relative mx-6 min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card-2">
-          {effectiveView === "canvas" ? (
-            <FlowCanvas />
-          ) : (
-            <div className="absolute inset-0 overflow-y-auto">
-              <FlowBuilder />
-            </div>
-          )}
-        </div>
-
-        {/* ---- validation / activate-readiness bar ---- */}
-        <div className="px-6 pb-5 pt-3">
-          <ValidationPanel />
-        </div>
-      </div>
-    </FlowEditorProvider>
+        </FlowEditorProvider>
+      </PerformanceProvider>
+    </StepOptionsProvider>
   );
 }
 

@@ -18,6 +18,9 @@
  * references in JSONB.
  */
 
+import type { SheetStep } from "@/lib/google/sheets";
+import type { CatalogConfig } from "@/lib/whatsapp/catalog";
+
 // ============================================================
 // Node configs (discriminated union by node_type)
 // ============================================================
@@ -48,6 +51,8 @@ export interface SendButtonsNodeConfig {
     /** node_key the runner advances to when this button is tapped. */
     next_node_key: string;
   }>;
+  /** Where any other reply leads. Unset → the fallback policy applies. */
+  default_next?: string;
 }
 
 export interface SendListNodeConfig {
@@ -66,6 +71,8 @@ export interface SendListNodeConfig {
       next_node_key: string;
     }>;
   }>;
+  /** Where any other reply leads. Unset → the fallback policy applies. */
+  default_next?: string;
 }
 
 /**
@@ -109,12 +116,8 @@ export interface HandoffNodeConfig {
 
 /**
  * Captures the customer's next free-text reply into
- * `flow_runs.vars[var_key]`, then advances.
- *
- * v1.5 ships without runtime validation (`validation` is accepted on
- * the config for forward compat but ignored by the runner); the
- * builder still surfaces the field so users can author flows that
- * v2 will start enforcing.
+ * `flow_runs.vars[var_key]`, then advances. A reply that fails
+ * `validation` is asked again under the fallback policy.
  */
 export interface CollectInputNodeConfig {
   /** Prompt text sent to the customer before they reply. */
@@ -125,16 +128,16 @@ export interface CollectInputNodeConfig {
    * `condition` nodes and `handoff` notes via interpolation.
    */
   var_key: string;
-  /**
-   * Reserved for v2. Accepted on the config but ignored by the v1.5
-   * runner — captures any non-empty text.
-   */
-  validation?: "any" | "email" | "phone" | "regex";
-  /** Used only when `validation === 'regex'`. */
-  regex?: string;
+  /** What counts as an answer. Defaults to any non-empty text. */
+  validation?: AnswerFormat;
+  /** Sent before asking again when the answer doesn't fit. */
+  invalid_text?: string;
   /** Node to advance to after capture. */
   next_node_key: string;
 }
+
+export const ANSWER_FORMATS = ["any", "email", "phone", "number"] as const;
+export type AnswerFormat = (typeof ANSWER_FORMATS)[number];
 
 export type ConditionOperator =
   | "equals"
@@ -173,16 +176,106 @@ export interface SetTagNodeConfig {
   next_node_key: string;
 }
 
+/** Sends an approved WhatsApp template — the only kind of message that can
+ *  go out more than 24 hours after the customer last wrote. */
+export interface SendTemplateNodeConfig {
+  template_name: string;
+  language?: string;
+  /** Values for {{1}}, {{2}}, …; each can use {{vars.X}}. */
+  variables?: Record<string, string>;
+  next_node_key: string;
+}
+
+/** Message with one button that opens a web page. */
+export interface SendCtaUrlNodeConfig {
+  text: string;
+  footer_text?: string;
+  button_text: string;
+  url: string;
+  next_node_key: string;
+}
+
+export interface UpdateContactNodeConfig {
+  /** 'name' | 'email' | 'company' | 'custom:<custom_field_id>' */
+  field: string;
+  value: string;
+  next_node_key: string;
+}
+
+export interface AssignNodeConfig {
+  mode: "team" | "specific" | "round_robin";
+  team_id?: string;
+  agent_id?: string;
+  next_node_key: string;
+}
+
+export interface ChatStatusNodeConfig {
+  status: "open" | "pending" | "closed";
+  next_node_key: string;
+}
+
+/** Opts the contact in to or out of broadcast campaigns. */
+export interface SubscriptionNodeConfig {
+  mode: "subscribe" | "unsubscribe";
+  next_node_key: string;
+}
+
+export interface WebhookNodeConfig {
+  method: "GET" | "POST";
+  url: string;
+  headers?: Array<{ name: string; value: string }>;
+  /** JSON body for POST. Empty → contact details plus saved answers. */
+  body?: string;
+  /** Values to keep from a JSON response, e.g. `data.order.status`. */
+  save?: Array<{ path: string; var_key: string }>;
+  next_node_key: string;
+  /** Where to go when the request fails. Unset → `next_node_key`. */
+  error_next?: string;
+}
+
+export interface DelayNodeConfig {
+  amount: number;
+  unit: "minutes" | "hours" | "days";
+  next_node_key: string;
+}
+
+/** Ends this run and starts another chatbot, carrying the answers over. */
+export interface StartFlowNodeConfig {
+  flow_id: string;
+}
+
+/** Ends this run and lets the AI agent answer from the next message on. */
+export interface AiHandoverNodeConfig {
+  text: string;
+  /** `ai_agents.id`; empty → the account's general assistant. */
+  ai_agent_id?: string;
+}
+
+/** Sends a published WhatsApp Flow and waits for it to be filled in. Every
+ *  answer is kept as `vars.<question>`. */
+export interface SendFormNodeConfig {
+  /** `wa_forms.id` */
+  form_id: string;
+  text: string;
+  footer_text?: string;
+  button_text: string;
+  next_node_key: string;
+  /** Where any other reply leads. Unset → the fallback policy applies. */
+  default_next?: string;
+}
+
+export interface GoogleSheetNodeConfig extends SheetStep {
+  next_node_key: string;
+  /** Not found, or Google refused. Unset → `next_node_key`. */
+  error_next?: string;
+}
+
 // Terminal nodes carry no config — they just stop the run.
 export type EndNodeConfig = Record<string, never>;
 
 /**
- * Total union — every concrete node_type the v1 engine understands.
- * Add new node types here and the engine's switch will flag missing
- * cases via TypeScript's exhaustiveness check.
- *
- * v1.5+ additions (collect_input, condition, set_tag, http_fetch) will
- * extend this union — out-of-scope for the v1 engine PR.
+ * Total union — every concrete node_type the engine understands. A new
+ * type also needs the DB CHECK constraint widened (see migration 063).
  */
 export type FlowNodeConfig =
   | { node_type: "start"; config: StartNodeConfig }
@@ -193,10 +286,45 @@ export type FlowNodeConfig =
   | { node_type: "collect_input"; config: CollectInputNodeConfig }
   | { node_type: "condition"; config: ConditionNodeConfig }
   | { node_type: "set_tag"; config: SetTagNodeConfig }
+  | { node_type: "send_template"; config: SendTemplateNodeConfig }
+  | { node_type: "send_cta_url"; config: SendCtaUrlNodeConfig }
+  | { node_type: "update_contact"; config: UpdateContactNodeConfig }
+  | { node_type: "assign"; config: AssignNodeConfig }
+  | { node_type: "chat_status"; config: ChatStatusNodeConfig }
+  | { node_type: "subscription"; config: SubscriptionNodeConfig }
+  | { node_type: "webhook"; config: WebhookNodeConfig }
+  | { node_type: "delay"; config: DelayNodeConfig }
+  | { node_type: "start_flow"; config: StartFlowNodeConfig }
+  | { node_type: "ai_handover"; config: AiHandoverNodeConfig }
+  | { node_type: "send_form"; config: SendFormNodeConfig }
+  | { node_type: "send_catalog"; config: CatalogConfig & { next_node_key: string } }
+  | { node_type: "collect_utm"; config: StartNodeConfig }
+  | { node_type: "google_sheet"; config: GoogleSheetNodeConfig }
   | { node_type: "handoff"; config: HandoffNodeConfig }
   | { node_type: "end"; config: EndNodeConfig };
 
 export type FlowNodeType = FlowNodeConfig["node_type"];
+
+/** Steps with exactly one way out, stored as `config.next_node_key`. */
+const SINGLE_NEXT: ReadonlySet<string> = new Set<FlowNodeType>([
+  "start",
+  "send_message",
+  "send_media",
+  "send_template",
+  "send_cta_url",
+  "collect_input",
+  "set_tag",
+  "update_contact",
+  "assign",
+  "chat_status",
+  "subscription",
+  "delay",
+  "send_catalog",
+  "collect_utm",
+]);
+export function hasSingleNext(nodeType: string): boolean {
+  return SINGLE_NEXT.has(nodeType);
+}
 
 // ============================================================
 // Triggers (matches `flows.trigger_type` + `trigger_config`)
@@ -205,7 +333,7 @@ export type FlowNodeType = FlowNodeConfig["node_type"];
 export interface KeywordTriggerConfig {
   /** One or more keywords. Match is case-insensitive by default. */
   keywords: string[];
-  match_type?: "exact" | "contains";
+  match_type?: "exact" | "contains" | "fuzzy";
   case_sensitive?: boolean;
 }
 
@@ -279,6 +407,10 @@ export interface FlowRunRow {
   last_advanced_at: string;
   ended_at: string | null;
   end_reason: string | null;
+  /** Set while parked on a Time Delay step: when to continue. */
+  wake_at: string | null;
+  /** In memory only — loaded when a step uses {{contact.X}}. */
+  contact?: Record<string, unknown>;
 }
 
 // ============================================================
@@ -290,8 +422,12 @@ export interface FlowFallbackPolicy {
   on_unknown_reply: "reprompt" | "handoff" | "ignore";
   /** Max reprompts before applying `on_exhaust`. */
   max_reprompts: number;
-  /** Stale-run sweep cutoff. */
+  /** Sent before the question is asked again. */
+  fallback_message?: string;
+  /** Stale-run sweep cutoff. Fractions allow minutes. */
   on_timeout_hours: number;
+  /** Sent when the chatbot gives up waiting for a reply. */
+  timeout_message?: string;
   /** What to do once max_reprompts has been hit. */
   on_exhaust: "handoff" | "end";
 }
@@ -326,6 +462,14 @@ export type ParsedInbound =
       reply_id: string;
       /** The visible title of the tapped option (for logging). */
       reply_title: string;
+      meta_message_id: string;
+    }
+  | {
+      /** A filled-in WhatsApp Flow. */
+      kind: "form_reply";
+      /** `wa_form_sends.id`; null when we can't tell which one it answers. */
+      send_id: string | null;
+      answers: Record<string, string>;
       meta_message_id: string;
     };
 

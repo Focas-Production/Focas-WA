@@ -37,6 +37,8 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ChatbotSettings } from "./settings-dialog";
+import { TestChatbot } from "./test-panel";
 import {
   useFlowEditor,
   type BuilderState,
@@ -58,14 +60,14 @@ export function EditorHeader() {
   } = useFlowEditor();
 
   return (
-    <div className="flex flex-col gap-1.5 px-6 pt-5">
+    <div className="flex flex-col gap-1.5 pb-3 md:px-6 md:pt-5 md:pb-0">
       <div className="flex flex-wrap items-center gap-3">
         {/* ---- left: back · icon · name · status · edited ---- */}
         <button
           type="button"
           onClick={() => router.push("/flows")}
-          title="Back to Flows"
-          aria-label="Back to Flows"
+          title="Back to chatbots"
+          aria-label="Back to chatbots"
           className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -76,9 +78,9 @@ export function EditorHeader() {
         <input
           value={state.name}
           onChange={(e) => setState((s) => ({ ...s, name: e.target.value }))}
-          placeholder="Flow name"
+          placeholder="Chatbot name"
           spellCheck={false}
-          aria-label="Flow name"
+          aria-label="Chatbot name"
           className="min-w-[120px] max-w-[340px] rounded-lg border border-transparent bg-transparent px-2 py-1 text-lg font-bold leading-tight tracking-tight text-foreground outline-none transition-colors hover:bg-muted focus:border-primary focus:bg-transparent focus:shadow-[0_0_0_3px_var(--primary-soft)]"
         />
         <StatusChip status={state.status} />
@@ -95,6 +97,8 @@ export function EditorHeader() {
 
         {/* ---- right: runs · delete · activate · save ---- */}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          <TestChatbot />
+          <ChatbotSettings />
           <Button
             variant="ghost"
             size="sm"
@@ -167,7 +171,7 @@ export function EditorHeader() {
           setState((s) => ({ ...s, description: e.target.value }))
         }
         placeholder="Add a short description (internal — customers don't see this)"
-        aria-label="Flow description"
+        aria-label="Chatbot description"
         className="w-full rounded-md border border-transparent bg-transparent px-2 py-1 text-[13px] text-muted-foreground outline-none transition-colors placeholder:text-muted-foreground/60 hover:bg-muted/50 focus:border-primary focus:bg-transparent focus:text-foreground"
       />
     </div>

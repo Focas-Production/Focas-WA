@@ -34,13 +34,17 @@ export function chunkText(
 
   for (const para of paragraphs) {
     if (para.length > maxChars) {
-      // Paragraph alone exceeds the budget — flush what we have, then
-      // hard-split it into fixed windows.
+      // Paragraph alone exceeds the budget (common in PDFs and webpages)
+      // — flush what we have, then split it, at a line or sentence end or
+      // a space when there is one in the second half of the window.
       flush()
-      for (let i = 0; i < para.length; i += maxChars) {
-        const slice = para.slice(i, i + maxChars).trim()
-        if (slice) chunks.push(slice)
+      let rest = para
+      while (rest.length > maxChars) {
+        const cut = splitPoint(rest, maxChars)
+        chunks.push(rest.slice(0, cut).trim())
+        rest = rest.slice(cut).trimStart()
       }
+      if (rest) chunks.push(rest)
       continue
     }
     // +2 accounts for the "\n\n" joiner we add between paragraphs.
@@ -50,4 +54,15 @@ export function chunkText(
   flush()
 
   return chunks
+}
+
+function splitPoint(text: string, max: number): number {
+  const window = text.slice(0, max)
+  for (const mark of ['\n', '. ', '? ', '! ', '। ', ' ']) {
+    const at = window.lastIndexOf(mark)
+    if (at >= max / 2) return at + mark.length
+  }
+  // Never between the two halves of an emoji.
+  const code = text.charCodeAt(max - 1)
+  return code >= 0xd800 && code <= 0xdbff ? max - 1 : max
 }

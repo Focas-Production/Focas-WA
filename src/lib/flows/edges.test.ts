@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   applyEdgeConnection,
   deriveCanvasEdges,
+  isBranching,
   outgoingSlots,
   unlinkNodeReferences,
 } from "./edges";
@@ -337,6 +338,7 @@ describe("outgoingSlots", () => {
     expect(slots).toEqual([
       { id: "button:yes", label: "Yes" },
       { id: "button:no", label: "No" },
+      { id: "default", label: "Default" },
     ]);
   });
 
@@ -365,7 +367,7 @@ describe("outgoingSlots", () => {
         ],
       },
     });
-    expect(slots.map((s) => s.id)).toEqual(["row:o1", "row:o2"]);
+    expect(slots.map((s) => s.id)).toEqual(["row:o1", "row:o2", "default"]);
   });
 
   it("terminal nodes (handoff / end) have no outgoing slots", () => {
@@ -587,5 +589,16 @@ describe("unlinkNodeReferences", () => {
     expect(after).toHaveLength(2);
     expect(after[0]).toBe(nodes[0]);
     expect(after[1]).toBe(nodes[1]);
+  });
+});
+
+describe("isBranching", () => {
+  it("is true for every step with more than one way out", () => {
+    for (const type of ["send_buttons", "send_list", "condition", "webhook", "google_sheet", "send_form"]) {
+      expect(isBranching(type), type).toBe(true);
+    }
+    for (const type of ["start", "send_message", "send_catalog", "collect_utm", "end", "handoff"]) {
+      expect(isBranching(type), type).toBe(false);
+    }
   });
 });

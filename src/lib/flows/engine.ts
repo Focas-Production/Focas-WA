@@ -33,17 +33,33 @@
  */
 
 import { supabaseAdmin } from "./admin-client";
+import { matchesKeywords } from "@/lib/automations/keyword-match";
+import type { AutomationStepType } from "@/types";
 import { ackInboundWithTyping } from "@/lib/whatsapp/typing-ack";
 import {
+  engineSendCatalog,
+  engineSendCtaUrl,
+  engineSendForm,
   engineSendInteractiveButtons,
   engineSendInteractiveList,
   engineSendMedia,
   engineSendText,
 } from "./meta-send";
 import { decideFallback, resolveFallbackPolicy } from "./fallback";
+import { delayMs } from "./delay";
+import {
+  evaluateConditionPredicate,
+  isAcceptedAnswer,
+  matchReplyId,
+  matchTypedOption,
+} from "./match";
+import { interpolateUrl, interpolateVars } from "./interpolate";
+import { runWebhookStep } from "./webhook";
+import { runSingleAction } from "@/lib/automations/engine";
 import { addContactTagAndDispatch } from "@/lib/contacts/tag-events";
 import { removeContactTag } from "@/lib/contacts/tag-write";
 import {
+  hasSingleNext,
   type CollectInputNodeConfig,
   type ConditionNodeConfig,
   type DispatchInboundInput,
@@ -53,42 +69,29 @@ import {
   type FlowRunRow,
   type ParsedInbound,
   type SendButtonsNodeConfig,
+  type GoogleSheetNodeConfig,
+  type SendCtaUrlNodeConfig,
+  type SendFormNodeConfig,
   type SendListNodeConfig,
   type SendMediaNodeConfig,
   type SendMessageNodeConfig,
+  type SendTemplateNodeConfig,
   type SetTagNodeConfig,
   type StartNodeConfig,
   type KeywordTriggerConfig,
+  type WebhookNodeConfig,
 } from "./types";
+
+import { loadGoogleKey } from "@/lib/google/connection";
+import { runSheetStep } from "@/lib/google/sheets";
+import { collectUtm } from "./utm";
+
+export { evaluateConditionPredicate, matchReplyId };
 
 // ============================================================
 // Pure helpers — extracted so engine.test.ts can exercise them
 // without a Supabase / Meta mock.
 // ============================================================
-
-/**
- * Given a node + the customer's reply_id, return the next_node_key
- * to advance to, or `null` if no option matches.
- */
-export function matchReplyId(
-  node: { node_type: string; config: Record<string, unknown> },
-  reply_id: string,
-): string | null {
-  if (node.node_type === "send_buttons") {
-    const cfg = node.config as unknown as SendButtonsNodeConfig;
-    const hit = cfg.buttons?.find((b) => b.reply_id === reply_id);
-    return hit?.next_node_key ?? null;
-  }
-  if (node.node_type === "send_list") {
-    const cfg = node.config as unknown as SendListNodeConfig;
-    for (const section of cfg.sections ?? []) {
-      const hit = section.rows?.find((r) => r.reply_id === reply_id);
-      if (hit) return hit.next_node_key;
-    }
-    return null;
-  }
-  return null;
-}
 
 /**
  * Case-insensitive contains/exact match against a list of keywords.
@@ -99,27 +102,18 @@ export function matchesKeywordTrigger(
   text: string,
   cfg: KeywordTriggerConfig,
 ): boolean {
-  if (!text || !cfg.keywords?.length) return false;
-  const matchType = cfg.match_type ?? "contains";
-  const haystack = cfg.case_sensitive ? text : text.toLowerCase();
-  for (const raw of cfg.keywords) {
-    if (!raw) continue;
-    const needle = cfg.case_sensitive ? raw : raw.toLowerCase();
-    if (matchType === "exact" ? haystack === needle : haystack.includes(needle)) {
-      return true;
-    }
-  }
-  return false;
+  return matchesKeywords(text, cfg);
 }
 
 /** Nodes that advance to a next_node_key without waiting for input. */
 export function isAutoAdvancing(node_type: string): boolean {
   return (
-    node_type === "start" ||
-    node_type === "send_message" ||
-    node_type === "send_media" ||
     node_type === "condition" ||
-    node_type === "set_tag"
+    node_type === "webhook" ||
+    node_type === "google_sheet" ||
+    (hasSingleNext(node_type) &&
+      node_type !== "collect_input" &&
+      node_type !== "delay")
   );
 }
 
@@ -128,43 +122,19 @@ export function isSuspending(node_type: string): boolean {
   return (
     node_type === "send_buttons" ||
     node_type === "send_list" ||
+    node_type === "send_form" ||
     node_type === "collect_input"
   );
 }
 
 /** Nodes that end the run. */
 export function isTerminal(node_type: string): boolean {
-  return node_type === "handoff" || node_type === "end";
-}
-
-/**
- * Evaluate a `condition` node's predicate against the current run
- * state. Exported pure for unit testing — the engine wraps it with a
- * DB lookup for `tag` / `contact_field` subjects.
- */
-export function evaluateConditionPredicate(args: {
-  operator: ConditionNodeConfig["operator"];
-  /**
-   * Resolved value of the subject. `undefined` means the subject is
-   * absent (no var with that key / no such tag / contact field is
-   * null). Pure function: caller does the DB lookup.
-   */
-  subjectValue: string | undefined;
-  /** The configured comparison value, when applicable. */
-  configValue: string | undefined;
-}): boolean {
-  switch (args.operator) {
-    case "present":
-      return args.subjectValue !== undefined && args.subjectValue !== "";
-    case "absent":
-      return args.subjectValue === undefined || args.subjectValue === "";
-    case "equals":
-      if (args.subjectValue === undefined) return false;
-      return args.subjectValue === (args.configValue ?? "");
-    case "contains":
-      if (args.subjectValue === undefined) return false;
-      return args.subjectValue.includes(args.configValue ?? "");
-  }
+  return (
+    node_type === "handoff" ||
+    node_type === "end" ||
+    node_type === "start_flow" ||
+    node_type === "ai_handover"
+  );
 }
 
 // ============================================================
@@ -366,7 +336,7 @@ async function sendButtonsAndSuspend(
     userId: run.user_id,
     conversationId: run.conversation_id!,
     contactId: run.contact_id!,
-    bodyText: cfg.text,
+    bodyText: interpolateVars(cfg.text, run),
     headerText: cfg.header_text,
     footerText: cfg.footer_text,
     buttons: cfg.buttons.map((b) => ({ id: b.reply_id, title: b.title })),
@@ -402,7 +372,7 @@ async function sendListAndSuspend(
     userId: run.user_id,
     conversationId: run.conversation_id!,
     contactId: run.contact_id!,
-    bodyText: cfg.text,
+    bodyText: interpolateVars(cfg.text, run),
     buttonLabel: cfg.button_label,
     headerText: cfg.header_text,
     footerText: cfg.footer_text,
@@ -510,19 +480,149 @@ async function evaluateConditionNode(
   });
 }
 
-/**
- * Tiny `{{vars.foo}}` interpolation. Used by send_message + collect_input
- * prompt text so a captured `name` can show up in the next prompt
- * ("Thanks {{vars.name}}, what's your email?"). Missing vars render as
- * empty string — the same behavior as the automations engine.
- */
-function interpolateVars(template: string, vars: Record<string, unknown>): string {
-  if (!template) return "";
-  return template.replace(/\{\{vars\.([a-zA-Z0-9_]+)\}\}/g, (_, key) => {
-    const v = vars[key];
-    return v === undefined || v === null ? "" : String(v);
+async function sendFormAndSuspend(
+  db: AdminClient,
+  run: FlowRunRow,
+  node: FlowNodeRow,
+): Promise<void> {
+  const cfg = node.config as unknown as SendFormNodeConfig;
+  const { whatsapp_message_id } = await engineSendForm({
+    accountId: run.account_id,
+    userId: run.user_id,
+    conversationId: run.conversation_id!,
+    contactId: run.contact_id!,
+    formId: cfg.form_id,
+    flowRunId: run.id,
+    bodyText: interpolateVars(cfg.text, run),
+    footerText: cfg.footer_text || undefined,
+    buttonText: cfg.button_text,
+  });
+  await logEvent(db, run.id, "message_sent", node.node_key, {
+    node_type: "send_form",
+    whatsapp_message_id,
   });
 }
+
+/** Keep values for later steps, in the database and in memory. */
+async function saveVars(
+  db: AdminClient,
+  run: FlowRunRow,
+  values: Record<string, unknown>,
+): Promise<void> {
+  if (Object.keys(values).length === 0) return;
+  const vars = { ...run.vars, ...values };
+  const { error } = await db.from("flow_runs").update({ vars }).eq("id", run.id);
+  if (error) throw new Error(error.message);
+  run.vars = vars;
+}
+
+/** The ad and utm_ values behind this chat. */
+async function findUtm(db: AdminClient, run: FlowRunRow): Promise<Record<string, string>> {
+  const [chat, messages] = await Promise.all([
+    db.from("conversations").select("ad_referral").eq("id", run.conversation_id!).maybeSingle(),
+    db
+      .from("messages")
+      .select("content_text")
+      .eq("conversation_id", run.conversation_id!)
+      .eq("sender_type", "customer")
+      .order("created_at", { ascending: false })
+      .limit(20),
+  ]);
+  const error = chat.error ?? messages.error;
+  if (error) throw new Error(error.message);
+  return collectUtm(
+    ((messages.data ?? []) as { content_text: string | null }[]).map((m) => m.content_text ?? "").reverse(),
+    (chat.data as { ad_referral?: Record<string, unknown> } | null)?.ad_referral ?? null,
+  );
+}
+
+/** Load the contact when any step of this chatbot mentions it. */
+async function attachContact(
+  db: AdminClient,
+  run: FlowRunRow,
+  nodes: Map<string, FlowNodeRow>,
+): Promise<void> {
+  if (run.contact || !run.contact_id) return;
+  const needed = [...nodes.values()].some(
+    (n) =>
+      // A webhook without a body sends the contact by default.
+      n.node_type === "webhook" ||
+      /\{\{\s*contact\./.test(JSON.stringify(n.config)),
+  );
+  if (!needed) return;
+  const { data } = await db
+    .from("contacts")
+    .select("id, name, phone, email, company")
+    .eq("id", run.contact_id)
+    .eq("account_id", run.account_id)
+    .maybeSingle();
+  run.contact = (data as Record<string, unknown> | null) ?? undefined;
+}
+
+const errorText = (err: unknown) =>
+  err instanceof Error ? err.message : String(err);
+
+/** A step the customer can't go on without failed: record why and stop. */
+async function failRun(
+  db: AdminClient,
+  run: FlowRunRow,
+  nodeKey: string,
+  reason: string,
+  err: unknown,
+): Promise<{ outcome: "completed" }> {
+  await logEvent(db, run.id, "error", nodeKey, { reason, detail: errorText(err) });
+  await endRun(db, run.id, "failed", reason);
+  return { outcome: "completed" };
+}
+
+/**
+ * Steps that do the same job as a rule action, and how to phrase them as one.
+ */
+function asRuleAction(
+  node: FlowNodeRow,
+): { stepType: AutomationStepType; config: Record<string, unknown> } | null {
+  switch (node.node_type) {
+    case "update_contact":
+      return { stepType: "update_contact_field", config: node.config };
+    case "assign":
+      return { stepType: "assign_conversation", config: node.config };
+    default:
+      return null;
+  }
+}
+
+async function setChatStatus(
+  db: AdminClient,
+  run: FlowRunRow,
+  status: string,
+): Promise<void> {
+  const { error } = await db
+    .from("conversations")
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq("id", run.conversation_id!)
+    .eq("account_id", run.account_id);
+  if (error) throw new Error(error.message);
+}
+
+async function setSubscription(
+  db: AdminClient,
+  run: FlowRunRow,
+  subscribed: boolean,
+): Promise<void> {
+  const { error } = await db
+    .from("contacts")
+    .update({ allow_campaign: subscribed, updated_at: new Date().toISOString() })
+    .eq("id", run.contact_id!)
+    .eq("account_id", run.account_id);
+  if (error) throw new Error(error.message);
+}
+
+/** How long the cron gets to continue a run after its delay. */
+const WAKE_GRACE_MS = 2 * 60_000;
+
+/** Chatbots started by chatbots without the customer saying anything. */
+const MAX_CHAINED_FLOWS = 5;
+const CHAIN_VAR = "_chained_flows";
 
 async function endRun(
   db: AdminClient,
@@ -553,6 +653,7 @@ async function advanceFromNodeKey(
   startNodeKey: string,
   nodes: Map<string, FlowNodeRow>,
 ): Promise<{ outcome: "advanced" | "completed" | "handed_off" }> {
+  await attachContact(db, run, nodes);
   let currentKey: string | null = startNodeKey;
   // Defensive cap — if a flow has a cycle (which the validator
   // SHOULD catch but doesn't yet in v1), we bail rather than loop.
@@ -588,7 +689,7 @@ async function advanceFromNodeKey(
     userId: run.user_id,
           conversationId: run.conversation_id!,
           contactId: run.contact_id!,
-          text: interpolateVars(cfg.text, run.vars),
+          text: interpolateVars(cfg.text, run),
         });
         await logEvent(db, run.id, "message_sent", node.node_key, {
           node_type: "send_message",
@@ -616,7 +717,7 @@ async function advanceFromNodeKey(
           kind: cfg.media_type,
           link: cfg.media_url,
           caption: cfg.caption
-            ? interpolateVars(cfg.caption, run.vars)
+            ? interpolateVars(cfg.caption, run)
             : undefined,
           filename: cfg.filename,
         });
@@ -646,7 +747,7 @@ async function advanceFromNodeKey(
     userId: run.user_id,
           conversationId: run.conversation_id!,
           contactId: run.contact_id!,
-          text: interpolateVars(cfg.prompt_text, run.vars),
+          text: interpolateVars(cfg.prompt_text, run),
         });
         await logEvent(db, run.id, "message_sent", node.node_key, {
           node_type: "collect_input",
@@ -739,8 +840,278 @@ async function advanceFromNodeKey(
       currentKey = cfg.next_node_key;
       continue;
     }
+    if (node.node_type === "send_template") {
+      const cfg = node.config as unknown as SendTemplateNodeConfig;
+      try {
+        const detail = await runSingleAction({
+          accountId: run.account_id,
+          userId: run.user_id,
+          contactId: run.contact_id!,
+          conversationId: run.conversation_id!,
+          stepType: "send_template",
+          config: {
+            ...cfg,
+            variables: Object.fromEntries(
+              Object.entries(cfg.variables ?? {}).map(([k, v]) => [
+                k,
+                interpolateVars(v, run),
+              ]),
+            ),
+          },
+        });
+        await logEvent(db, run.id, "message_sent", node.node_key, {
+          node_type: "send_template",
+          detail,
+        });
+      } catch (err) {
+        return failRun(db, run, node.node_key, "send_template_failed", err);
+      }
+      currentKey = cfg.next_node_key;
+      continue;
+    }
+    if (node.node_type === "send_cta_url") {
+      const cfg = node.config as unknown as SendCtaUrlNodeConfig;
+      try {
+        const { whatsapp_message_id } = await engineSendCtaUrl({
+          accountId: run.account_id,
+          userId: run.user_id,
+          conversationId: run.conversation_id!,
+          contactId: run.contact_id!,
+          bodyText: interpolateVars(cfg.text, run),
+          footerText: cfg.footer_text || undefined,
+          buttonText: cfg.button_text,
+          url: interpolateUrl(cfg.url, run),
+        });
+        await logEvent(db, run.id, "message_sent", node.node_key, {
+          node_type: "send_cta_url",
+          whatsapp_message_id,
+        });
+      } catch (err) {
+        return failRun(db, run, node.node_key, "send_cta_url_failed", err);
+      }
+      currentKey = cfg.next_node_key;
+      continue;
+    }
+    if (
+      node.node_type === "update_contact" ||
+      node.node_type === "assign" ||
+      node.node_type === "chat_status" ||
+      node.node_type === "subscription"
+    ) {
+      try {
+        const action = asRuleAction(node);
+        if (action) {
+          const config = { ...action.config };
+          if (typeof config.value === "string") {
+            config.value = interpolateVars(config.value, run);
+          }
+          await runSingleAction({
+            accountId: run.account_id,
+            userId: run.user_id,
+            contactId: run.contact_id!,
+            conversationId: run.conversation_id!,
+            stepType: action.stepType,
+            config,
+          });
+          // Later steps should see the new contact details.
+          if (node.node_type === "update_contact") {
+            run.contact = undefined;
+            await attachContact(db, run, nodes);
+          }
+        } else if (node.node_type === "chat_status") {
+          await setChatStatus(db, run, String(node.config.status));
+        } else {
+          await setSubscription(db, run, node.config.mode === "subscribe");
+        }
+      } catch (err) {
+        // Same as set_tag: our own bookkeeping failing shouldn't leave the
+        // customer without an answer.
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: `${node.node_type}_failed`,
+          detail: errorText(err),
+        });
+      }
+      currentKey = node.config.next_node_key as string;
+      continue;
+    }
+    if (node.node_type === "webhook") {
+      const cfg = node.config as unknown as WebhookNodeConfig;
+      let next = cfg.next_node_key;
+      try {
+        const result = await runWebhookStep(cfg, {
+          vars: run.vars,
+          contact: run.contact,
+          conversationId: run.conversation_id,
+        });
+        await saveVars(db, run, result.vars);
+      } catch (err) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "webhook_failed",
+          detail: errorText(err),
+        });
+        next = cfg.error_next || cfg.next_node_key;
+      }
+      currentKey = next;
+      continue;
+    }
+    if (node.node_type === "google_sheet") {
+      const cfg = node.config as unknown as GoogleSheetNodeConfig;
+      let next = cfg.next_node_key;
+      try {
+        const kept = await runSheetStep(await loadGoogleKey(db, run.account_id), {
+          ...cfg,
+          match_value: interpolateVars(cfg.match_value, run),
+          values: (cfg.values ?? []).map((v) => ({
+            ...v,
+            value: interpolateVars(v.value, run),
+          })),
+        });
+        await saveVars(db, run, kept);
+      } catch (err) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "google_sheet_failed",
+          detail: errorText(err),
+        });
+        next = cfg.error_next || cfg.next_node_key;
+      }
+      currentKey = next;
+      continue;
+    }
+    if (node.node_type === "collect_utm") {
+      try {
+        await saveVars(db, run, await findUtm(db, run));
+      } catch (err) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "collect_utm_failed",
+          detail: errorText(err),
+        });
+      }
+      currentKey = node.config.next_node_key as string;
+      continue;
+    }
+    if (node.node_type === "send_catalog") {
+      try {
+        const { whatsapp_message_id } = await engineSendCatalog({
+          accountId: run.account_id,
+          userId: run.user_id,
+          conversationId: run.conversation_id!,
+          contactId: run.contact_id!,
+          config: { ...node.config, text: interpolateVars(node.config.text as string, run) },
+        });
+        await logEvent(db, run.id, "message_sent", node.node_key, {
+          node_type: "send_catalog",
+          whatsapp_message_id,
+        });
+      } catch (err) {
+        return failRun(db, run, node.node_key, "send_catalog_failed", err);
+      }
+      currentKey = node.config.next_node_key as string;
+      continue;
+    }
+    if (node.node_type === "send_form") {
+      try {
+        await sendFormAndSuspend(db, run, node);
+      } catch (err) {
+        return failRun(db, run, node.node_key, "send_form_failed", err);
+      }
+      if (!(await advanceCurrentNodeKey(db, run.id, run.current_node_key, node.node_key))) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "lost_race_during_advance",
+        });
+      }
+      return { outcome: "advanced" };
+    }
+    if (node.node_type === "delay") {
+      const ms = delayMs(node.config);
+      if (ms === null) {
+        currentKey = node.config.next_node_key as string;
+        continue;
+      }
+      const parked = await advanceCurrentNodeKey(
+        db,
+        run.id,
+        run.current_node_key,
+        node.node_key,
+        new Date(Date.now() + ms).toISOString(),
+      );
+      if (!parked) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "lost_race_during_advance",
+        });
+      }
+      return { outcome: "advanced" };
+    }
+    if (node.node_type === "start_flow") {
+      const chained = Number(run.vars[CHAIN_VAR] ?? 0) + 1;
+      if (chained > MAX_CHAINED_FLOWS) {
+        return failRun(
+          db,
+          run,
+          node.node_key,
+          "too_many_chained_chatbots",
+          "chatbots keep starting each other",
+        );
+      }
+      // One active run per contact: this one ends before the next starts.
+      await logEvent(db, run.id, "completed", node.node_key);
+      await endRun(db, run.id, "completed", "started_another_chatbot");
+      const started = await startFlowForContact({
+        accountId: run.account_id,
+        flowId: String(node.config.flow_id ?? ""),
+        contactId: run.contact_id!,
+        conversationId: run.conversation_id!,
+        vars: { ...run.vars, [CHAIN_VAR]: chained },
+      });
+      if (!started.ok) {
+        return failRun(
+          db,
+          run,
+          node.node_key,
+          "start_chatbot_failed",
+          started.error,
+        );
+      }
+      return { outcome: "completed" };
+    }
+    if (node.node_type === "ai_handover") {
+      try {
+        const text = interpolateVars(node.config.text as string, run);
+        if (text.trim()) {
+          const { whatsapp_message_id } = await engineSendText({
+            accountId: run.account_id,
+            userId: run.user_id,
+            conversationId: run.conversation_id!,
+            contactId: run.contact_id!,
+            text,
+          });
+          await logEvent(db, run.id, "message_sent", node.node_key, {
+            node_type: "ai_handover",
+            whatsapp_message_id,
+          });
+        }
+        await runSingleAction({
+          accountId: run.account_id,
+          userId: run.user_id,
+          contactId: run.contact_id!,
+          conversationId: run.conversation_id!,
+          stepType: "start_ai",
+          config: { ai_agent_id: node.config.ai_agent_id },
+        });
+      } catch (err) {
+        return failRun(db, run, node.node_key, "ai_handover_failed", err);
+      }
+      await logEvent(db, run.id, "completed", node.node_key);
+      await endRun(db, run.id, "completed", "handed_to_ai");
+      return { outcome: "completed" };
+    }
     if (node.node_type === "send_buttons") {
-      await sendButtonsAndSuspend(db, run, node);
+      // Without the catch a refused send left the run active with nothing
+      // on the customer's screen, blocking every chatbot until the timeout.
+      try {
+        await sendButtonsAndSuspend(db, run, node);
+      } catch (err) {
+        return failRun(db, run, node.node_key, "send_buttons_failed", err);
+      }
       // Persist the new current_node_key via optimistic UPDATE.
       const advanced = await advanceCurrentNodeKey(
         db,
@@ -756,7 +1127,11 @@ async function advanceFromNodeKey(
       return { outcome: "advanced" };
     }
     if (node.node_type === "send_list") {
-      await sendListAndSuspend(db, run, node);
+      try {
+        await sendListAndSuspend(db, run, node);
+      } catch (err) {
+        return failRun(db, run, node.node_key, "send_list_failed", err);
+      }
       const advanced = await advanceCurrentNodeKey(
         db,
         run.id,
@@ -805,6 +1180,7 @@ async function advanceCurrentNodeKey(
   runId: string,
   expectedOldKey: string | null,
   newKey: string,
+  wakeAt: string | null = null,
 ): Promise<boolean> {
   // PostgREST: when expectedOldKey is null we can't `.eq` (would match
   // any row); use `.is('current_node_key', null)` instead.
@@ -813,6 +1189,7 @@ async function advanceCurrentNodeKey(
     .update({
       current_node_key: newKey,
       last_advanced_at: new Date().toISOString(),
+      wake_at: wakeAt,
     })
     .eq("id", runId)
     .eq("status", "active");
@@ -848,6 +1225,28 @@ export async function dispatchInboundToFlows(
     // contact. For new runs, the partial unique index catches duplicate
     // starts at INSERT time.
     if (activeRun) {
+      // Parked on a Time Delay: nothing was asked, so this message isn't
+      // an answer. Leave it to the rules, AI or an agent.
+      if (activeRun.wake_at) {
+        return { consumed: false, flow_run_id: activeRun.id, outcome: "no_match" };
+      }
+      const nodes = await loadAllNodes(db, activeRun.flow_id);
+      // The delay just ended and the cron is sending what comes next. Only
+      // step in when that has clearly been cut short (e.g. a restart).
+      if (
+        nodes.get(activeRun.current_node_key ?? "")?.node_type === "delay" &&
+        Date.now() - Date.parse(activeRun.last_advanced_at) < WAKE_GRACE_MS
+      ) {
+        return { consumed: false, flow_run_id: activeRun.id, outcome: "no_match" };
+      }
+      // A form can be sent in long after the chatbot moved on, and one from
+      // another chatbot answers nothing here.
+      if (
+        input.message.kind === "form_reply" &&
+        !(await answersRun(db, input.message, activeRun, nodes))
+      ) {
+        return { consumed: false, flow_run_id: activeRun.id, outcome: "no_match" };
+      }
       const dupe = await isDuplicateInbound(
         db,
         input.accountId,
@@ -870,9 +1269,6 @@ export async function dispatchInboundToFlows(
         accountId: input.accountId,
         inboundMessageId: input.message.meta_message_id,
       });
-      // One SELECT for the whole flow's nodes — advance loop is now
-      // in-memory. See loadAllNodes.
-      const nodes = await loadAllNodes(db, activeRun.flow_id);
       return handleReplyForActiveRun(db, activeRun, input.message, nodes);
     }
 
@@ -901,6 +1297,73 @@ export async function dispatchInboundToFlows(
     );
     return { consumed: false, outcome: "no_match" };
   }
+}
+
+/**
+ * Start a flow for a contact on request (an automation's "Start chatbot"
+ * step) rather than from an inbound trigger. Refuses when the contact is
+ * already inside a flow — one active run per contact is a DB invariant.
+ */
+export async function startFlowForContact(args: {
+  accountId: string;
+  flowId: string;
+  contactId: string;
+  conversationId: string;
+  inboundMessageId?: string;
+  /** Answers carried over from the chatbot that started this one. */
+  vars?: Record<string, unknown>;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const db = supabaseAdmin();
+  const flow = await loadFlow(db, args.flowId);
+  if (!flow || flow.account_id !== args.accountId) {
+    return { ok: false, error: "the chatbot was deleted" };
+  }
+  if (flow.status !== "active" || !flow.entry_node_id) {
+    return { ok: false, error: `the chatbot "${flow.name}" is not active` };
+  }
+  const nodes = await loadAllNodes(db, flow.id);
+  const result = await startNewRun(
+    db,
+    flow,
+    {
+      accountId: args.accountId,
+      userId: flow.user_id,
+      contactId: args.contactId,
+      conversationId: args.conversationId,
+      message: {
+        kind: "text",
+        text: "",
+        meta_message_id: args.inboundMessageId ?? "",
+      },
+    },
+    nodes,
+    args.vars,
+  );
+  if (result.outcome === "duplicate_inbound_ignored") {
+    return { ok: false, error: "the contact is already in a chatbot" };
+  }
+  return result.consumed
+    ? { ok: true }
+    : { ok: false, error: "the chatbot could not be started" };
+}
+
+/** Whether a filled-in form is the one this run is waiting for. */
+async function answersRun(
+  db: AdminClient,
+  message: Extract<ParsedInbound, { kind: "form_reply" }>,
+  run: FlowRunRow,
+  nodes: Map<string, FlowNodeRow>,
+): Promise<boolean> {
+  const node = nodes.get(run.current_node_key ?? "");
+  if (node?.node_type !== "send_form" || !message.send_id) return false;
+  const { data } = await db
+    .from("wa_form_sends")
+    .select("form_id, flow_run_id")
+    .eq("id", message.send_id)
+    .eq("account_id", run.account_id)
+    .maybeSingle();
+  const sent = data as { form_id: string; flow_run_id: string | null } | null;
+  return sent?.flow_run_id === run.id && sent.form_id === node.config.form_id;
 }
 
 async function handleReplyForActiveRun(
@@ -946,19 +1409,34 @@ async function handleReplyForActiveRun(
   //
   // Everything else falls through to the fallback policy below.
   let matched: string | null = null;
-  if (
+  let invalidText: string | undefined;
+  if (currentNode.node_type === "delay") {
+    // The delay is over but continuing was cut short (e.g. a restart).
+    matched = (currentNode.config.next_node_key as string) || null;
+  } else if (message.kind === "form_reply") {
+    // answersRun() already made sure this is the form we asked for.
+    await saveVars(db, run, message.answers);
+    await logEvent(db, run.id, "node_entered", currentNode.node_key, {
+      captured_keys: Object.keys(message.answers),
+    });
+    matched = (currentNode.config.next_node_key as string) || null;
+  } else if (
     message.kind === "interactive_reply" &&
     (currentNode.node_type === "send_buttons" ||
       currentNode.node_type === "send_list")
   ) {
     matched = matchReplyId(currentNode, message.reply_id);
+  } else if (message.kind === "text" && currentNode.node_type !== "collect_input") {
+    matched = matchTypedOption(currentNode, message.text);
   } else if (
     message.kind === "text" &&
     currentNode.node_type === "collect_input"
   ) {
     const cfg = currentNode.config as unknown as CollectInputNodeConfig;
     const captured = message.text.trim();
-    if (captured.length > 0 && cfg.var_key) {
+    if (captured.length > 0 && !isAcceptedAnswer(captured, cfg.validation)) {
+      invalidText = cfg.invalid_text;
+    } else if (captured.length > 0 && cfg.var_key) {
       // Persist captured value + reset reprompt count atomically.
       const newVars = { ...run.vars, [cfg.var_key]: captured };
       const { error: capErr } = await db
@@ -983,7 +1461,17 @@ async function handleReplyForActiveRun(
     }
   }
 
+  // Buttons and lists can name a step for any other reply.
+  matched ||= (currentNode.config.default_next as string | undefined) || null;
+
   if (matched) {
+    // The customer took part, so chained chatbots start counting afresh.
+    if (run.vars[CHAIN_VAR] !== undefined) {
+      const vars = { ...run.vars };
+      delete vars[CHAIN_VAR];
+      const { error } = await db.from("flow_runs").update({ vars }).eq("id", run.id);
+      if (!error) run.vars = vars;
+    }
     // Reset reprompt count on a successful match. Skip the write when
     // already 0 — the collect_input capture branch above already
     // zeroed it, and interactive-reply matches against a fresh run
@@ -1027,28 +1515,37 @@ async function handleReplyForActiveRun(
   }
   if (action.type === "reprompt") {
     // Re-send the same prompt. Same node, no current_node_key change.
-    if (currentNode.node_type === "send_buttons") {
-      await sendButtonsAndSuspend(db, run, currentNode);
-    } else if (currentNode.node_type === "send_list") {
-      await sendListAndSuspend(db, run, currentNode);
-    } else if (currentNode.node_type === "collect_input") {
-      // Customer typed something we couldn't accept (empty after trim,
-      // or var_key missing — rare). Re-send the prompt so they try again.
-      const cfg = currentNode.config as unknown as CollectInputNodeConfig;
-      try {
+    try {
+      await attachContact(db, run, nodes);
+      const target = {
+        accountId: run.account_id,
+        userId: run.user_id,
+        conversationId: run.conversation_id!,
+        contactId: run.contact_id!,
+      };
+      const hint = invalidText?.trim() || policy.fallback_message;
+      if (hint) {
+        await engineSendText({ ...target, text: interpolateVars(hint, run) });
+      }
+      if (currentNode.node_type === "send_buttons") {
+        await sendButtonsAndSuspend(db, run, currentNode);
+      } else if (currentNode.node_type === "send_list") {
+        await sendListAndSuspend(db, run, currentNode);
+      } else if (currentNode.node_type === "send_form") {
+        await sendFormAndSuspend(db, run, currentNode);
+      } else if (currentNode.node_type === "collect_input") {
+        const cfg = currentNode.config as unknown as CollectInputNodeConfig;
         await engineSendText({
-          accountId: run.account_id,
-    userId: run.user_id,
-          conversationId: run.conversation_id!,
-          contactId: run.contact_id!,
-          text: interpolateVars(cfg.prompt_text, run.vars),
-        });
-      } catch (err) {
-        await logEvent(db, run.id, "error", currentNode.node_key, {
-          reason: "reprompt_send_failed",
-          detail: err instanceof Error ? err.message : String(err),
+          ...target,
+          text: interpolateVars(cfg.prompt_text, run),
         });
       }
+    } catch (err) {
+      // The original question is still on the customer's screen.
+      await logEvent(db, run.id, "error", currentNode.node_key, {
+        reason: "reprompt_send_failed",
+        detail: errorText(err),
+      });
     }
     return { consumed: true, flow_run_id: run.id, outcome: "fallback_fired" };
   }
@@ -1075,6 +1572,7 @@ async function startNewRun(
   flow: FlowRow,
   input: DispatchInboundInput,
   nodes: Map<string, FlowNodeRow>,
+  vars: Record<string, unknown> = {},
 ): Promise<DispatchInboundResult> {
   // INSERT — partial unique index `idx_one_active_run_per_contact`
   // catches concurrent inserts with 23505. We catch and return as
@@ -1095,6 +1593,7 @@ async function startNewRun(
       conversation_id: input.conversationId,
       status: "active",
       current_node_key: flow.entry_node_id,
+      vars,
     })
     .select("*")
     .maybeSingle();
@@ -1136,4 +1635,59 @@ async function startNewRun(
     flow_run_id: run.id,
     outcome: outcome.outcome === "advanced" ? "started" : outcome.outcome,
   };
+}
+
+/**
+ * Continue the runs whose Time Delay is over. Called from the cron routes;
+ * claiming each run first makes overlapping calls safe.
+ */
+export async function wakeDueRuns(budgetMs = 20_000): Promise<number> {
+  const db = supabaseAdmin();
+  const startedAt = Date.now();
+  let woken = 0;
+  while (Date.now() - startedAt < budgetMs) {
+    const now = new Date().toISOString();
+    const { data, error } = await db
+      .from("flow_runs")
+      .select("*")
+      .eq("status", "active")
+      .lte("wake_at", now)
+      .order("wake_at", { ascending: true })
+      .limit(50);
+    if (error) {
+      console.error("[flows] wakeDueRuns error:", error.message);
+      break;
+    }
+    let claimed = 0;
+    for (const run of (data ?? []) as FlowRunRow[]) {
+      if (Date.now() - startedAt >= budgetMs) return woken;
+      const { data: claim } = await db
+        .from("flow_runs")
+        // Also restarts the timeout clock, which stood still while waiting.
+        .update({ wake_at: null, last_advanced_at: now })
+        .eq("id", run.id)
+        .eq("status", "active")
+        .eq("wake_at", run.wake_at!)
+        .select("id")
+        .maybeSingle();
+      if (!claim) continue;
+      claimed += 1;
+      try {
+        run.wake_at = null;
+        const nodes = await loadAllNodes(db, run.flow_id);
+        const parkedOn = nodes.get(run.current_node_key ?? "");
+        await advanceFromNodeKey(
+          db,
+          run,
+          (parkedOn?.config.next_node_key as string) ?? "",
+          nodes,
+        );
+        woken += 1;
+      } catch (err) {
+        await failRun(db, run, run.current_node_key ?? "", "wake_failed", err);
+      }
+    }
+    if (claimed === 0) break;
+  }
+  return woken;
 }

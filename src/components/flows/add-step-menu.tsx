@@ -30,9 +30,23 @@ const STEP_TYPES: NodeType[] = [
   'send_buttons',
   'send_list',
   'send_media',
+  'send_template',
+  'send_cta_url',
+  'send_form',
+  'send_catalog',
   'collect_input',
   'condition',
+  'collect_utm',
+  'delay',
   'set_tag',
+  'update_contact',
+  'assign',
+  'chat_status',
+  'subscription',
+  'webhook',
+  'google_sheet',
+  'start_flow',
+  'ai_handover',
   'handoff',
   'end',
 ];
@@ -68,7 +82,7 @@ export function AddStepMenu({
       <DropdownMenuContent
         align="start"
         side={side}
-        className="border-border bg-popover w-[290px] p-1.5"
+        className="border-border bg-popover max-h-[min(var(--available-height),26rem)] w-[290px] overflow-y-auto p-1.5"
       >
         {groupNodeTypesByCategory(types).map((group, i) => (
           // DropdownMenuGroup (base-ui Menu.Group) is REQUIRED: the

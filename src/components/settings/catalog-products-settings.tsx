@@ -57,6 +57,7 @@ export function CatalogProductsSettings() {
 
   const [newRetailerId, setNewRetailerId] = useState('');
   const [newName, setNewName] = useState('');
+  const [catalogId, setCatalogId] = useState('');
   const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
@@ -68,6 +69,15 @@ export function CatalogProductsSettings() {
         return;
       }
       setProducts(payload.products ?? []);
+      // One number has one catalog: suggest the id already known.
+      setCatalogId(
+        (id) =>
+          id ||
+          (payload.products as ProductRow[] | undefined)?.find(
+            (p) => p.catalog_id
+          )?.catalog_id ||
+          ''
+      );
       setDrafts({});
     } catch {
       toast.error(t('networkError'));
@@ -111,6 +121,27 @@ export function CatalogProductsSettings() {
     }
   }
 
+  async function handleSetCatalog(row: ProductRow) {
+    try {
+      const res = await fetch(`/api/account/products/${row.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ catalog_id: catalogId.trim() }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(payload.error || t('saveFailed'));
+        return;
+      }
+      setProducts((prev) =>
+        prev.map((p) => (p.id === row.id ? payload.product : p))
+      );
+      toast.success(t('saveSuccess'));
+    } catch {
+      toast.error(t('networkError'));
+    }
+  }
+
   async function handleDelete(row: ProductRow) {
     if (!window.confirm(t('deleteConfirm'))) return;
     try {
@@ -137,7 +168,11 @@ export function CatalogProductsSettings() {
       const res = await fetch('/api/account/products', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ retailer_id: retailerId, name: newName.trim() }),
+        body: JSON.stringify({
+          retailer_id: retailerId,
+          name: newName.trim(),
+          catalog_id: catalogId.trim(),
+        }),
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -162,7 +197,7 @@ export function CatalogProductsSettings() {
       {canEditSettings && (
         <Card className="mb-4">
           <CardContent className="pt-6">
-            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
               <div className="grid gap-1.5">
                 <Label className="text-muted-foreground">
                   {t('retailerIdLabel')}
@@ -182,6 +217,22 @@ export function CatalogProductsSettings() {
                   placeholder={t('namePlaceholder')}
                 />
               </div>
+              <div className="grid gap-1.5">
+                <Label
+                  htmlFor="new-catalog-id"
+                  className="text-muted-foreground"
+                >
+                  {t('catalogIdLabel')}
+                </Label>
+                <Input
+                  id="new-catalog-id"
+                  inputMode="numeric"
+                  value={catalogId}
+                  onChange={(e) => setCatalogId(e.target.value)}
+                  placeholder={t('catalogIdPlaceholder')}
+                  className="font-mono"
+                />
+              </div>
               <Button
                 onClick={handleAdd}
                 disabled={adding || !newRetailerId.trim()}
@@ -196,7 +247,7 @@ export function CatalogProductsSettings() {
               </Button>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
-              {t('addHint')}
+              {t('addHint')} {t('catalogIdHint')}
             </p>
           </CardContent>
         </Card>
@@ -237,6 +288,22 @@ export function CatalogProductsSettings() {
                       <span className="text-xs text-muted-foreground">
                         {t('lastSeen', { date: fmtDate(row.last_seen_at) })}
                       </span>
+                      {row.catalog_id ? (
+                        <span className="text-xs text-muted-foreground">
+                          {t('inCatalog', { id: row.catalog_id })}
+                        </span>
+                      ) : (
+                        canEditSettings &&
+                        catalogId.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => void handleSetCatalog(row)}
+                            className="text-xs text-primary hover:underline"
+                          >
+                            {t('useCatalogId', { id: catalogId.trim() })}
+                          </button>
+                        )
+                      )}
                     </div>
                     <div className="mt-2 flex items-center gap-2">
                       <Input

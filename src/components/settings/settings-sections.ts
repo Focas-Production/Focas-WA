@@ -8,6 +8,7 @@ import {
   Palette,
   Phone,
   PlugZap,
+  Sheet,
   Shield,
   ShoppingBag,
   Tags,
@@ -44,6 +45,7 @@ export const SETTINGS_SECTIONS = [
   'api',
   'webhooks',
   'products',
+  'google',
   'shopify',
 ] as const;
 
@@ -77,6 +79,7 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   api: { id: 'api', label: 'API keys', icon: KeyRound, group: 'workspace' },
   webhooks: { id: 'webhooks', label: 'Webhooks', icon: Webhook, group: 'workspace' },
   products: { id: 'products', label: 'Catalog products', icon: Package, group: 'workspace' },
+  google: { id: 'google', label: 'Google Sheets', icon: Sheet, group: 'workspace' },
   shopify: { id: 'shopify', label: 'Shopify', icon: ShoppingBag, group: 'workspace' },
 };
 

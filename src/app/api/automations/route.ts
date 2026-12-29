@@ -4,6 +4,7 @@ import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import { getTemplate } from '@/lib/automations/templates'
 import { insertSteps, type BuilderStepInput } from '@/lib/automations/steps-tree'
+import { computeNextRunAt } from '@/lib/automations/scheduled'
 import {
   validateStepsForActivation,
   validateTriggerForActivation,
@@ -19,7 +20,8 @@ export async function GET() {
   const { data, error } = await supabase
     .from('automations')
     .select('*')
-    .order('created_at', { ascending: false })
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ automations: data ?? [] })
 }
@@ -105,6 +107,14 @@ export async function POST(request: Request) {
   }
 
   const admin = supabaseAdmin()
+  // New rules run last until the user moves them.
+  const { data: last } = await admin
+    .from('automations')
+    .select('sort_order')
+    .eq('account_id', accountId)
+    .order('sort_order', { ascending: false })
+    .limit(1)
+    .maybeSingle()
   const { data: automation, error: insertErr } = await admin
     .from('automations')
     .insert({
@@ -115,6 +125,12 @@ export async function POST(request: Request) {
       trigger_type: effectiveTriggerType,
       trigger_config: effectiveTriggerConfig ?? {},
       is_active: !!is_active,
+      sort_order: ((last?.sort_order as number | undefined) ?? 0) + 1,
+      next_run_at: computeNextRunAt({
+        trigger_type: effectiveTriggerType,
+        trigger_config: effectiveTriggerConfig,
+        is_active: !!is_active,
+      }),
     })
     .select()
     .single()
