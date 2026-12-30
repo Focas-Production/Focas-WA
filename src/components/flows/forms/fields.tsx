@@ -18,6 +18,8 @@
  * (introduced in this PR) mount the exact same form components.
  */
 
+import { Plus, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -37,11 +39,13 @@ export function TextRow({
   value,
   onChange,
   rows = 1,
+  placeholder,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   rows?: number;
+  placeholder?: string;
 }) {
   return (
     <div>
@@ -49,6 +53,7 @@ export function TextRow({
       {rows > 1 ? (
         <Textarea
           value={value}
+          placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
           rows={rows}
           className="bg-muted"
@@ -56,6 +61,7 @@ export function TextRow({
       ) : (
         <Input
           value={value}
+          placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
           className="bg-muted"
         />
@@ -152,5 +158,114 @@ export function NodeKeySelect({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+export function Choice({
+  label,
+  value,
+  options,
+  onChange,
+  placeholder,
+  hint,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (v: string) => void;
+  placeholder?: string;
+  hint?: string;
+}) {
+  const selected = options.find((o) => o.value === value);
+  return (
+    <div>
+      <label className="text-muted-foreground mb-1 block text-xs">
+        {label}
+      </label>
+      <Select value={value} onValueChange={(v) => v && onChange(v)}>
+        <SelectTrigger className="bg-muted w-full min-w-0" aria-label={label}>
+          <SelectValue className="min-w-0 truncate">
+            {selected?.label ?? (
+              <span className="text-muted-foreground">
+                {placeholder ?? '—'}
+              </span>
+            )}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {hint && <p className="text-muted-foreground mt-1 text-[11px]">{hint}</p>}
+    </div>
+  );
+}
+
+/** Small two-column list editor: headers, saved values. */
+export function PairRows({
+  title,
+  addLabel,
+  removeLabel,
+  rows,
+  keys,
+  placeholders,
+  clean = {},
+  onChange,
+}: {
+  title: string;
+  addLabel: string;
+  removeLabel: string;
+  rows: Record<string, string>[];
+  keys: [string, string];
+  placeholders: [string, string];
+  clean?: Record<string, (v: string) => string>;
+  onChange: (rows: Record<string, string>[]) => void;
+}) {
+  const set = (i: number, key: string, value: string) =>
+    onChange(rows.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
+  return (
+    <div>
+      <span className="text-muted-foreground mb-1 block text-xs">{title}</span>
+      <div className="flex flex-col gap-2">
+        {rows.map((row, i) => (
+          <div key={i} className="flex items-center gap-2">
+            {keys.map((key, k) => (
+              <Input
+                key={key}
+                value={row[key] ?? ''}
+                aria-label={`${placeholders[k]} ${i + 1}`}
+                placeholder={placeholders[k]}
+                onChange={(e) =>
+                  set(i, key, clean[key]?.(e.target.value) ?? e.target.value)
+                }
+                className="bg-muted min-w-0 flex-1 text-xs"
+              />
+            ))}
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`${removeLabel}: ${title} ${i + 1}`}
+              onClick={() => onChange(rows.filter((_, j) => j !== i))}
+              className="shrink-0 text-red-400 hover:bg-red-500/10 hover:text-red-300"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        ))}
+      </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="mt-1"
+        onClick={() => onChange([...rows, { [keys[0]]: '', [keys[1]]: '' }])}
+      >
+        <Plus className="h-3.5 w-3.5" />
+        {addLabel}
+      </Button>
+    </div>
   );
 }

@@ -1525,7 +1525,8 @@
         "contactFields": {
           "name": "Name",
           "email": "Email",
-          "company": "Company"
+          "company": "Company",
+          "phone": "Phone number"
         },
         "newValue": "New value",
         "assignMode": "Give the chat to",
@@ -1563,14 +1564,49 @@
         "startFlowHint": "This chatbot ends here. Saved answers carry over to the next one.",
         "aiIntro": "Message to the customer",
         "aiHint": "The AI agent answers from the customer's next message on. Turn on AI replies in Settings for this to work.",
-        "webhookMethod": "Method",
+        "webhookWhere": "1. Where to send it",
+        "webhookMethod": "What this step does",
+        "webhookMethods": {
+          "POST": "Send data (POST)",
+          "GET": "Look something up (GET)"
+        },
+        "webhookMethodHint": "Not sure? Keep “Send data”.",
+        "webhookWhat": "2. What to send",
+        "webhookGetHint": "These values are added to the end of the web address.",
+        "webhookModes": {
+          "fields": "Choose the values",
+          "all": "Send everything",
+          "json": "Write JSON myself"
+        },
+        "webhookModeHints": {
+          "fields": "Pick name, phone number, custom fields or saved answers.",
+          "all": "All contact details, custom fields and saved answers.",
+          "json": "For developers who need an exact format."
+        },
+        "webhookSend": "Send",
+        "webhookSendAs": "Name it",
+        "webhookPickValue": "Choose…",
+        "webhookOwnText": "My own text",
+        "webhookOwnTextPlaceholder": "Type the text to send",
+        "webhookNamePlaceholder": "e.g. phone",
+        "webhookAddField": "Add another value",
+        "webhookInsertHint": "Click a value to insert it where the cursor is. Put text values inside \"quotes\".",
+        "webhookPreview": "Your system receives",
+        "webhookHeaders": "Password or API key (optional)",
+        "webhookHeadersHint": "Only if your system asks for one. It is sent as a request header, for example Authorization.",
+        "webhookHeadersList": "Headers",
+        "webhookKeep": "Use the reply later (optional)",
+        "webhookKeepHint": "If your system replies with JSON, save parts of it as answers to use in later steps.",
+        "valueGroups": {
+          "contact": "Contact",
+          "custom": "Custom fields",
+          "answers": "Saved answers"
+        },
         "webhookUrl": "Web address",
-        "webhookHeaders": "Headers",
         "addHeader": "Add header",
         "headerName": "Name",
         "headerValue": "Value",
         "webhookBody": "JSON to send",
-        "webhookBodyHint": "Leave empty to send the contact's details and all saved answers.",
         "webhookSave": "Keep from the response",
         "addSaved": "Add value",
         "savePath": "e.g. data.status",

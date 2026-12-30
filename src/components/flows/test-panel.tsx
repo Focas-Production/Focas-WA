@@ -30,7 +30,7 @@ import { useStepOptions } from './step-options';
 export function TestChatbot() {
   const t = useTranslations('Flows.test');
   const { state } = useFlowEditor();
-  const { forms } = useStepOptions();
+  const { forms, customFields } = useStepOptions();
   const [sim, setSim] = useState<SimState | null>(null);
   const [flow, setFlow] = useState<SimFlow | null>(null);
   const [text, setText] = useState('');
@@ -44,6 +44,7 @@ export function TestChatbot() {
       entry: state.entry_node_id,
       policy: state.fallback_policy,
       contact: { name: t('sampleName'), phone: '+911234567890' },
+      custom: Object.fromEntries(customFields.map((f) => [f.name, `[${f.name}]`])),
       forms: new Map(forms.map((f) => [f.id, f.questions])),
     };
     setFlow(next);

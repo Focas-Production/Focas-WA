@@ -544,13 +544,12 @@ async function attachContact(
   nodes: Map<string, FlowNodeRow>,
 ): Promise<void> {
   if (run.contact || !run.contact_id) return;
-  const needed = [...nodes.values()].some(
-    (n) =>
-      // A webhook without a body sends the contact by default.
-      n.node_type === "webhook" ||
-      /\{\{\s*contact\./.test(JSON.stringify(n.config)),
-  );
-  if (!needed) return;
+  const mentions = (what: RegExp) =>
+    [...nodes.values()].some(
+      // A webhook can send everything about the contact without naming it.
+      (n) => n.node_type === "webhook" || what.test(JSON.stringify(n.config)),
+    );
+  if (!mentions(/\{\{\s*(contact|custom)\./)) return;
   const { data } = await db
     .from("contacts")
     .select("id, name, phone, email, company")
@@ -558,6 +557,17 @@ async function attachContact(
     .eq("account_id", run.account_id)
     .maybeSingle();
   run.contact = (data as Record<string, unknown> | null) ?? undefined;
+  if (!run.contact || !mentions(/\{\{\s*custom\./)) return;
+  const { data: rows } = await db
+    .from("contact_custom_values")
+    .select("value, custom_fields(field_name)")
+    .eq("contact_id", run.contact_id);
+  run.custom = Object.fromEntries(
+    ((rows ?? []) as unknown as {
+      value: string | null;
+      custom_fields: { field_name: string } | null;
+    }[]).flatMap((r) => (r.custom_fields ? [[r.custom_fields.field_name, r.value ?? ""]] : [])),
+  );
 }
 
 const errorText = (err: unknown) =>
@@ -942,6 +952,7 @@ async function advanceFromNodeKey(
         const result = await runWebhookStep(cfg, {
           vars: run.vars,
           contact: run.contact,
+          custom: run.custom,
           conversationId: run.conversation_id,
         });
         await saveVars(db, run, result.vars);

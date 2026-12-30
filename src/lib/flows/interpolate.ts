@@ -1,9 +1,11 @@
 /**
- * `{{vars.answer}}` and `{{contact.name}}` placeholders in chatbot steps.
+ * `{{vars.answer}}`, `{{contact.name}}` and `{{custom.Field name}}`
+ * placeholders in chatbot steps.
  * Anything missing becomes empty text.
  */
 
-export const PLACEHOLDER = /\{\{\s*(vars|contact)\.([a-zA-Z0-9_]+)\s*\}\}/g;
+export const PLACEHOLDER = 
+  /\{\{\s*(?:(vars|contact)\.([a-zA-Z0-9_]+)|custom\.([^{}]+?))\s*\}\}/g;
 
 /** Contact columns a step may use. */
 export const CONTACT_PLACEHOLDERS = ["name", "phone", "email", "company"];
@@ -11,6 +13,16 @@ export const CONTACT_PLACEHOLDERS = ["name", "phone", "email", "company"];
 export interface PlaceholderValues {
   vars: Record<string, unknown>;
   contact?: Record<string, unknown>;
+  /** Custom field name → value. */
+  custom?: Record<string, string>;
+}
+
+function customValue(custom: Record<string, string> | undefined, name: string) {
+  const exact = name.trim();
+  // "City" and "city" can be two fields, so capitals only decide as a last resort.
+  if (custom && Object.hasOwn(custom, exact)) return custom[exact];
+  const wanted = exact.toLowerCase();
+  return Object.entries(custom ?? {}).find(([k]) => k.trim().toLowerCase() === wanted)?.[1];
 }
 
 export function interpolateVars(
@@ -19,9 +31,10 @@ export function interpolateVars(
   encode: (value: string, offset: number) => string = (v) => v,
 ): string {
   if (!template) return "";
-  return template.replace(PLACEHOLDER, (_, ns: string, key: string, offset: number) => {
-    const v =
-      ns === "vars"
+  return template.replace(PLACEHOLDER, (_, ns: string | undefined, key: string, field: string | undefined, offset: number) => {
+    const v = field
+      ? customValue(values.custom, field)
+      : ns === "vars"
         ? values.vars[key]
         : CONTACT_PLACEHOLDERS.includes(key)
           ? values.contact?.[key]

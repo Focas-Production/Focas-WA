@@ -207,6 +207,32 @@ describe("webhook step", () => {
     expect(run().vars).toMatchObject({ s: "shipped" });
     expect(h.webhook.mock.calls[0][1].contact).toMatchObject({ name: "Asha" });
   });
+  it("sends the custom field's current value, also after a delay", async () => {
+    const row = { contact_id: "c1", value: "Pune", custom_fields: { field_name: "City" } };
+    h.db.tables.contact_custom_values = [row];
+    h.action.mockImplementation(async ({ config }) => void (row.value = config.value));
+    bot("hi", [
+      ["u", "update_contact", { field: "custom:1", value: "Delhi", next_node_key: "w" }],
+      ["w", "webhook", { method: "POST", url: "https://a.b", next_node_key: "d" }],
+      ["d", "delay", { amount: 5, unit: "minutes", next_node_key: "w2" }],
+      ["w2", "webhook", { method: "POST", url: "https://a.b", next_node_key: "end" }], END,
+    ]);
+    await say("hi");
+    row.value = "Goa";
+    run().wake_at = new Date(Date.now() - 1000).toISOString();
+    await wakeDueRuns();
+    expect(h.webhook.mock.calls.map((c) => c[1].custom.City)).toEqual(["Delhi", "Goa"]);
+  });
+  it("knows the contact's custom fields", async () => {
+    h.db.tables.contact_custom_values = [
+      { contact_id: "c1", value: "Pune", custom_fields: { field_name: "City" } },
+      { contact_id: "other", value: "Delhi", custom_fields: { field_name: "City" } },
+    ];
+    bot("hi", [["w", "webhook", { method: "POST", url: "https://a.b", next_node_key: "ok" }], msg("ok", "from {{custom.City}}"), END]);
+    await say("hi");
+    expect(h.webhook.mock.calls[0][1].custom).toEqual({ City: "Pune" });
+    expect(texts()).toEqual(["from Pune"]);
+  });
   it.each([["bad", "failed"], [undefined, "status "]])("failure goes to %s", async (to, text) => {
     bot("hi", steps(to));
     h.webhook.mockRejectedValue(new Error("500"));

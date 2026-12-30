@@ -31,6 +31,7 @@ import { catalogProblems } from "@/lib/whatsapp/catalog";
 import { delayMs, MAX_DELAY_MS } from "./delay";
 import { outgoingTargets } from "./edges";
 import { PLACEHOLDER } from "./interpolate";
+import { webhookBodyMode, webhookFields } from "./webhook-body";
 
 export interface ValidationIssue {
   severity: "error" | "warning";
@@ -374,7 +375,25 @@ function validateNode(
       if (!isWebAddress(cfg.url)) {
         issue("url", "Enter a full web address that starts with https://");
       }
-      if (cfg.method === "POST" && filled("body")) {
+      const mode = webhookBodyMode(cfg);
+      const fields = webhookFields(cfg.fields);
+      if (cfg.method === "GET" || mode === "fields") {
+        if (cfg.method === "POST" && fields.length === 0) {
+          issue("fields", "Add at least one value to send.");
+        }
+        const seen = new Set<string>();
+        fields.forEach((f, i) => {
+          const name = f.name.trim();
+          if (!f.value.trim()) issue(`fields.${i}.value`, `Value ${i + 1} to send: choose what to send.`);
+          if (!name) issue(`fields.${i}.name`, `Value ${i + 1} to send needs a name.`);
+          else if (seen.has(name)) issue(`fields.${i}.name`, `Two values to send are both called "${name}".`);
+          seen.add(name);
+        });
+      }
+      if (cfg.method === "POST" && mode === "json" && !filled("body")) {
+        issue("body", "Write the JSON to send, or choose another option.");
+      }
+      if (cfg.method === "POST" && mode === "json" && filled("body")) {
         try {
           JSON.parse((cfg.body as string).replace(PLACEHOLDER, "0"));
         } catch {

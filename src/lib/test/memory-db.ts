@@ -44,7 +44,7 @@ export function memoryDb() {
           );
         if (clash) return { data: null, error: { message: "duplicate key value" }, count: 0 };
         all.push(...made);
-        return { data: made, error: null, count: made.length };
+        return { data: structuredClone(made), error: null, count: made.length };
       }
       let rows = all.filter((r) => tests.every((t) => t(r)));
       if (type === "update") rows.forEach((r) => Object.assign(r, payload));

@@ -36,6 +36,10 @@ describe("validation of the new steps", () => {
   it.each([
     ["send_cta_url", { text: "t", button_text: "x".repeat(21), url: "javascript:alert(1)", next_node_key: "end" }, ["a.button_text", "a.url"]],
     ["send_cta_url", { text: "x".repeat(1025), button_text: "Go", url: "https://", next_node_key: "gone" }, ["a.text", "a.url", "a.next_node_key"]],
+    ["webhook", { method: "POST", url: "https://a.b", body_mode: "fields", fields: [], next_node_key: "end" }, ["a.fields"]],
+    ["webhook", { method: "POST", url: "https://a.b", body_mode: "fields", fields: [{ name: "x", value: "" }, { name: "x", value: "1" }, { name: "", value: "1" }], next_node_key: "end" }, ["a.fields.0.value", "a.fields.1.name", "a.fields.2.name"]],
+    ["webhook", { method: "POST", url: "https://a.b", body_mode: "json", body: " ", next_node_key: "end" }, ["a.body"]],
+    ["webhook", { method: "GET", url: "https://a.b", fields: [null, { value: 5 }], next_node_key: "end" }, ["a.fields.0.name"]],
     ["webhook", { method: "PUT", url: "ftp://x", next_node_key: "end", error_next: "gone" }, ["a.method", "a.url", "a.error_next"]],
     ["webhook", { method: "POST", url: "https://a.b", body: "{oops", headers: [{ name: "bad name", value: "" }], save: [{ path: "", var_key: "1a" }], next_node_key: "end" }, ["a.body", "a.headers.0.name", "a.headers.0.value", "a.save.0.path", "a.save.0.var_key"]],
     ["delay", { amount: 31, unit: "days", next_node_key: "end" }, ["a.amount"]],

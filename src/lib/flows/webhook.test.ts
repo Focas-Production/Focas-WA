@@ -42,6 +42,26 @@ describe("runWebhookStep", () => {
     await runWebhookStep(cfg(), values);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ conversation_id: "conv", contact: { name: "Asha" }, vars: { q: values.vars.q } });
   });
+  it("sends the chosen fields, custom ones included", async () => {
+    reply("{}");
+    const fields = [
+      { name: "phone", value: "{{contact.phone}}" },
+      { name: "city", value: "{{custom.Home City}}" },
+      { name: "source", value: "bot {{custom.gone}}" },
+      { name: "", value: "x" },
+    ];
+    const known = { ...values, contact: { phone: "+91" }, custom: { "Home city": 'a "b"' } };
+    await runWebhookStep(cfg({ body_mode: "fields", fields, body: "{ignored" }), known);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ phone: "+91", city: 'a "b"', source: "bot " });
+    reply("{}");
+    await runWebhookStep(cfg({ method: "GET", url: "https://a.b/x?k=1", fields: fields.slice(0, 2) }), known);
+    expect(fetchMock.mock.calls[1][0]).toBe("https://a.b/x?k=1&phone=%2B91&city=a+%22b%22");
+  });
+  it("sends everything when asked to, custom fields included", async () => {
+    reply("{}");
+    await runWebhookStep(cfg({ body_mode: "all", body: '{"old":1}' }), { ...values, custom: { City: "Pune" } });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ contact: { name: "Asha" }, custom_fields: { City: "Pune" } });
+  });
   it("sets headers but not the reserved ones", async () => {
     reply("{}");
     await runWebhookStep(cfg({ headers: [{ name: "X-Key", value: "{{vars.q}}" }, { name: "Host", value: "evil" }, { name: "", value: "x" }] }), values);

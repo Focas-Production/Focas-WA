@@ -220,11 +220,25 @@ export interface SubscriptionNodeConfig {
   next_node_key: string;
 }
 
+/** One value to send: `name` is what the receiving system calls it. */
+export interface WebhookField {
+  name: string;
+  /** Fixed text and/or placeholders. */
+  value: string;
+  /** Editor only: typed by hand rather than picked from the list. */
+  own_text?: boolean;
+}
+
 export interface WebhookNodeConfig {
   method: "GET" | "POST";
   url: string;
   headers?: Array<{ name: string; value: string }>;
-  /** JSON body for POST. Empty → contact details plus saved answers. */
+  /** What a POST sends: the chosen `fields`, everything known about the
+   *  contact, or `body`. Unset on older steps → `webhookBodyMode`. */
+  body_mode?: "fields" | "all" | "json";
+  /** Sent as a JSON object with POST, added to the address with GET. */
+  fields?: WebhookField[];
+  /** Hand-written JSON. Empty → everything known about the contact. */
   body?: string;
   /** Values to keep from a JSON response, e.g. `data.order.status`. */
   save?: Array<{ path: string; var_key: string }>;
@@ -411,6 +425,8 @@ export interface FlowRunRow {
   wake_at: string | null;
   /** In memory only — loaded when a step uses {{contact.X}}. */
   contact?: Record<string, unknown>;
+  /** In memory only — custom field name → value, for {{custom.X}}. */
+  custom?: Record<string, string>;
 }
 
 // ============================================================

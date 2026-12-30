@@ -1524,7 +1524,8 @@
         "contactFields": {
           "name": "이름",
           "email": "이메일",
-          "company": "회사"
+          "company": "회사",
+          "phone": "전화번호"
         },
         "newValue": "새 값",
         "assignMode": "배정 대상",
@@ -1562,14 +1563,49 @@
         "startFlowHint": "이 챗봇은 여기서 끝납니다. 저장된 답변은 다음 챗봇으로 이어집니다.",
         "aiIntro": "고객에게 보낼 메시지",
         "aiHint": "고객의 다음 메시지부터 AI 상담원이 답변합니다. 설정에서 AI 답변을 켜야 합니다.",
-        "webhookMethod": "방식",
+        "webhookWhere": "1. 보낼 곳",
+        "webhookMethod": "이 단계가 하는 일",
+        "webhookMethods": {
+          "POST": "데이터 보내기 (POST)",
+          "GET": "정보 조회 (GET)"
+        },
+        "webhookMethodHint": "잘 모르겠다면 ‘데이터 보내기’를 그대로 두세요.",
+        "webhookWhat": "2. 보낼 내용",
+        "webhookGetHint": "이 값들은 웹 주소 끝에 추가됩니다.",
+        "webhookModes": {
+          "fields": "값 선택",
+          "all": "모두 보내기",
+          "json": "JSON 직접 작성"
+        },
+        "webhookModeHints": {
+          "fields": "이름, 전화번호, 사용자 지정 필드 또는 저장된 답변을 고르세요.",
+          "all": "모든 연락처 정보, 사용자 지정 필드, 저장된 답변.",
+          "json": "정확한 형식이 필요한 개발자용입니다."
+        },
+        "webhookSend": "보낼 값",
+        "webhookSendAs": "이름",
+        "webhookPickValue": "선택…",
+        "webhookOwnText": "직접 입력",
+        "webhookOwnTextPlaceholder": "보낼 텍스트를 입력하세요",
+        "webhookNamePlaceholder": "예: phone",
+        "webhookAddField": "값 더 추가",
+        "webhookInsertHint": "값을 클릭하면 커서 위치에 삽입됩니다. 텍스트 값은 \"따옴표\" 안에 넣으세요.",
+        "webhookPreview": "시스템이 받는 내용",
+        "webhookHeaders": "비밀번호 또는 API 키 (선택)",
+        "webhookHeadersHint": "시스템에서 요구할 때만 입력하세요. Authorization 같은 요청 헤더로 전송됩니다.",
+        "webhookHeadersList": "헤더",
+        "webhookKeep": "응답을 나중에 사용 (선택)",
+        "webhookKeepHint": "시스템이 JSON으로 응답하면 일부를 답변으로 저장해 이후 단계에서 사용할 수 있습니다.",
+        "valueGroups": {
+          "contact": "연락처",
+          "custom": "사용자 지정 필드",
+          "answers": "저장된 답변"
+        },
         "webhookUrl": "웹 주소",
-        "webhookHeaders": "헤더",
         "addHeader": "헤더 추가",
         "headerName": "이름",
         "headerValue": "값",
         "webhookBody": "보낼 JSON",
-        "webhookBodyHint": "비워 두면 연락처 정보와 저장된 모든 답변을 보냅니다.",
         "webhookSave": "응답에서 저장할 값",
         "addSaved": "값 추가",
         "savePath": "예: data.status",

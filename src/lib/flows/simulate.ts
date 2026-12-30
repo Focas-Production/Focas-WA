@@ -44,6 +44,8 @@ export interface SimFlow {
   entry: string | null;
   policy: FlowFallbackPolicy;
   contact: Record<string, unknown>;
+  /** Custom field name → sample value. */
+  custom?: Record<string, string>;
   /** form id → its questions, for sample answers. */
   forms?: Map<string, { key: string; label: string }[]>;
 }
@@ -81,7 +83,11 @@ function prompt(node: BuilderNode, values: PlaceholderValues): SimItem {
 function advance(flow: SimFlow, state: SimState, from: string): SimState {
   const byKey = new Map(flow.nodes.map((n) => [n.node_key, n]));
   const items = [...state.items];
-  const values: PlaceholderValues = { vars: state.vars, contact: flow.contact };
+  const values: PlaceholderValues = {
+    vars: state.vars,
+    contact: flow.contact,
+    custom: flow.custom,
+  };
   const end = (note: string, extra?: Record<string, string>): SimState => ({
     ...state,
     at: null,
@@ -199,10 +205,11 @@ export function replyToSimulation(
   const reprompts = state.reprompts + 1;
   const action = decideFallback({ policy: flow.policy, reprompt_count: reprompts });
   if (action.type === "reprompt") {
+    const values = { vars, contact: flow.contact, custom: flow.custom };
     if (hint) {
-      items.push({ kind: "bot", text: interpolateVars(hint, { vars, contact: flow.contact }) });
+      items.push({ kind: "bot", text: interpolateVars(hint, values) });
     }
-    items.push(prompt(node, { vars, contact: flow.contact }));
+    items.push(prompt(node, values));
     return { ...state, reprompts, items };
   }
   if (action.type === "ignore") {

@@ -4,25 +4,18 @@
  *  hand-over steps. Same contract as the forms in node-config-form.tsx. */
 
 import Link from 'next/link';
-import { Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { CatalogFields } from '@/components/automations/catalog-fields';
 import { AD_KEYS, UTM_KEYS } from '@/lib/flows/utm';
 import { TemplateFields } from '@/components/automations/template-fields';
 import { useFlowEditor } from '../flow-editor-state';
 import type { BuilderNode } from '../shared';
 import { useStepOptions } from '../step-options';
-import { NextNodeRow, TextRow } from './fields';
+import { Choice, NextNodeRow, PairRows, TextRow } from './fields';
+import { useAnswerKeys } from './use-values';
+import { WebhookFields } from './webhook-form';
 
 interface FormProps {
   node: BuilderNode;
@@ -30,72 +23,15 @@ interface FormProps {
   onUpdateConfig: (patch: Record<string, unknown>) => void;
 }
 
-export function Choice({
-  label,
-  value,
-  options,
-  onChange,
-  placeholder,
-  hint,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (v: string) => void;
-  placeholder?: string;
-  hint?: string;
-}) {
-  const selected = options.find((o) => o.value === value);
-  return (
-    <div>
-      <label className="text-muted-foreground mb-1 block text-xs">
-        {label}
-      </label>
-      <Select value={value} onValueChange={(v) => v && onChange(v)}>
-        <SelectTrigger className="bg-muted w-full min-w-0" aria-label={label}>
-          <SelectValue className="min-w-0 truncate">
-            {selected?.label ?? (
-              <span className="text-muted-foreground">
-                {placeholder ?? '—'}
-              </span>
-            )}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {hint && <p className="text-muted-foreground mt-1 text-[11px]">{hint}</p>}
-    </div>
-  );
-}
-
 /** `{{vars.name}}` chips the author can use in this chatbot. */
-export function PlaceholderHint({ onInsert }: { onInsert?: (v: string) => void }) {
+export function PlaceholderHint({
+  onInsert,
+}: {
+  onInsert?: (v: string) => void;
+}) {
   const t = useTranslations('Flows.builder.form');
-  const { state } = useFlowEditor();
-  const { forms } = useStepOptions();
-  const answers = state.nodes.flatMap((n) => {
-    if (n.node_type === 'collect_input') return [String(n.config.var_key ?? '')];
-    if (n.node_type === 'collect_utm') return [...UTM_KEYS, ...AD_KEYS];
-    if (n.node_type === 'send_form') {
-      return (forms.find((f) => f.id === n.config.form_id)?.questions ?? []).map((x) => x.key);
-    }
-    if ((n.node_type === 'webhook' || n.node_type === 'google_sheet') && Array.isArray(n.config.save)) {
-      return (n.config.save as { var_key?: string }[]).map(
-        (s) => s.var_key ?? ''
-      );
-    }
-    return [];
-  });
-  const codes = [
-    '{{contact.name}}',
-    ...[...new Set(answers.filter(Boolean))].map((k) => `{{vars.${k}}}`),
-  ];
+  const answers = useAnswerKeys();
+  const codes = ['{{contact.name}}', ...answers.map((k) => `{{vars.${k}}}`)];
   return (
     <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-[11px]">
       <span>{t('placeholders')}</span>
@@ -136,7 +72,8 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
   const options = useStepOptions();
   const { flow } = useFlowEditor();
   const cfg = node.config;
-  const str = (key: string) => (typeof cfg[key] === 'string' ? (cfg[key] as string) : '');
+  const str = (key: string) =>
+    typeof cfg[key] === 'string' ? (cfg[key] as string) : '';
   const pick = (list: { id: string; name: string }[], key: string) =>
     withMissing(
       list.map((o) => ({ value: o.id, label: o.name })),
@@ -145,7 +82,9 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
       options.loaded
     );
   const append = (key: string) => (code: string) =>
-    onUpdateConfig({ [key]: `${str(key)}${str(key) && !/\s$/.test(str(key)) ? ' ' : ''}${code}` });
+    onUpdateConfig({
+      [key]: `${str(key)}${str(key) && !/\s$/.test(str(key)) ? ' ' : ''}${code}`,
+    });
   const next = (label = t('thenAdvanceTo')) => (
     <NextNodeRow
       value={str('next_node_key')}
@@ -214,11 +153,14 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
             value={str('form_id')}
             placeholder={t('pickForm')}
             options={pick(
-              options.forms.filter((f) => f.status === 'published' || f.id === str('form_id')),
+              options.forms.filter(
+                (f) => f.status === 'published' || f.id === str('form_id')
+              ),
               'form_id'
             )}
             hint={
-              options.loaded && !options.forms.some((f) => f.status === 'published')
+              options.loaded &&
+              !options.forms.some((f) => f.status === 'published')
                 ? t('noForms')
                 : undefined
             }
@@ -262,7 +204,11 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
     case 'send_catalog':
       return (
         <>
-          <CatalogFields products={options.products} config={cfg} onChange={onUpdateConfig} />
+          <CatalogFields
+            products={options.products}
+            config={cfg}
+            onChange={onUpdateConfig}
+          />
           <PlaceholderHint onInsert={append('text')} />
           {next(t('advanceAfterSending'))}
         </>
@@ -274,7 +220,10 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
           <p className="text-muted-foreground text-xs">{t('utmHint')}</p>
           <div className="flex flex-wrap gap-1">
             {[...UTM_KEYS, ...AD_KEYS].map((k) => (
-              <code key={k} className="bg-muted rounded px-1.5 py-0.5 text-[11px]">
+              <code
+                key={k}
+                className="bg-muted rounded px-1.5 py-0.5 text-[11px]"
+              >
                 {`{{vars.${k}}}`}
               </code>
             ))}
@@ -285,7 +234,8 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
 
     case 'google_sheet': {
       const op = str('operation') || 'append';
-      const pairs = (key: string) => (cfg[key] as Record<string, string>[]) ?? [];
+      const pairs = (key: string) =>
+        (cfg[key] as Record<string, string>[]) ?? [];
       return (
         <>
           <Choice
@@ -346,7 +296,10 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
           <PlaceholderHint />
           <p className="text-muted-foreground text-[11px]">
             {t('sheetHint')}{' '}
-            <Link href="/settings?tab=google" className="text-primary hover:underline">
+            <Link
+              href="/settings?tab=google"
+              className="text-primary hover:underline"
+            >
               {t('sheetSettings')}
             </Link>
           </p>
@@ -557,7 +510,9 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
             onChange={(v) => onUpdateConfig({ text: v })}
             rows={3}
           />
-          <p className="text-muted-foreground text-[11px]">{t(str('ai_agent_id') ? 'aiAgentHint' : 'aiHint')}</p>
+          <p className="text-muted-foreground text-[11px]">
+            {t(str('ai_agent_id') ? 'aiAgentHint' : 'aiHint')}
+          </p>
         </>
       );
 
@@ -579,130 +534,4 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
     default:
       return null;
   }
-}
-
-function WebhookFields({
-  cfg,
-  onUpdateConfig,
-}: {
-  cfg: Record<string, unknown>;
-  onUpdateConfig: (patch: Record<string, unknown>) => void;
-}) {
-  const t = useTranslations('Flows.builder.form');
-  const method = (cfg.method as string) || 'POST';
-  return (
-    <>
-      <div className="grid grid-cols-[6rem_1fr] gap-3">
-        <Choice
-          label={t('webhookMethod')}
-          value={method}
-          options={['POST', 'GET'].map((m) => ({ value: m, label: m }))}
-          onChange={(v) => onUpdateConfig({ method: v })}
-        />
-        <TextRow
-          label={t('webhookUrl')}
-          value={(cfg.url as string) ?? ''}
-          onChange={(v) => onUpdateConfig({ url: v })}
-        />
-      </div>
-      <PairRows
-        title={t('webhookHeaders')}
-        addLabel={t('addHeader')}
-        removeLabel={t('removeOption')}
-        rows={(cfg.headers as Record<string, string>[]) ?? []}
-        keys={['name', 'value']}
-        placeholders={[t('headerName'), t('headerValue')]}
-        onChange={(headers) => onUpdateConfig({ headers })}
-      />
-      {method === 'POST' && (
-        <div>
-          <TextRow
-            label={t('webhookBody')}
-            value={(cfg.body as string) ?? ''}
-            onChange={(v) => onUpdateConfig({ body: v })}
-            rows={4}
-          />
-          <p className="text-muted-foreground mt-1 text-[11px]">
-            {t('webhookBodyHint')}
-          </p>
-        </div>
-      )}
-      <PlaceholderHint />
-      <PairRows
-        title={t('webhookSave')}
-        addLabel={t('addSaved')}
-        removeLabel={t('removeOption')}
-        rows={(cfg.save as Record<string, string>[]) ?? []}
-        keys={['path', 'var_key']}
-        placeholders={[t('savePath'), t('saveAs')]}
-        clean={{ var_key: (v) => v.replace(/[^a-zA-Z0-9_]/g, '') }}
-        onChange={(save) => onUpdateConfig({ save })}
-      />
-    </>
-  );
-}
-
-/** Small two-column list editor: headers, saved values. */
-function PairRows({
-  title,
-  addLabel,
-  removeLabel,
-  rows,
-  keys,
-  placeholders,
-  clean = {},
-  onChange,
-}: {
-  title: string;
-  addLabel: string;
-  removeLabel: string;
-  rows: Record<string, string>[];
-  keys: [string, string];
-  placeholders: [string, string];
-  clean?: Record<string, (v: string) => string>;
-  onChange: (rows: Record<string, string>[]) => void;
-}) {
-  const set = (i: number, key: string, value: string) =>
-    onChange(rows.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
-  return (
-    <div>
-      <span className="text-muted-foreground mb-1 block text-xs">{title}</span>
-      <div className="flex flex-col gap-2">
-        {rows.map((row, i) => (
-          <div key={i} className="flex items-center gap-2">
-            {keys.map((key, k) => (
-              <Input
-                key={key}
-                value={row[key] ?? ''}
-                aria-label={`${placeholders[k]} ${i + 1}`}
-                placeholder={placeholders[k]}
-                onChange={(e) =>
-                  set(i, key, clean[key]?.(e.target.value) ?? e.target.value)
-                }
-                className="bg-muted min-w-0 flex-1 text-xs"
-              />
-            ))}
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`${removeLabel}: ${title} ${i + 1}`}
-              onClick={() => onChange(rows.filter((_, j) => j !== i))}
-              className="shrink-0 text-red-400 hover:bg-red-500/10 hover:text-red-300"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        ))}
-      </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="mt-1"
-        onClick={() => onChange([...rows, { [keys[0]]: '', [keys[1]]: '' }])}
-      >
-        <Plus className="h-3.5 w-3.5" />
-        {addLabel}
-      </Button>
-    </div>
-  );
 }

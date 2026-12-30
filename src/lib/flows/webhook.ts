@@ -9,6 +9,7 @@ import {
   type PlaceholderValues,
 } from "./interpolate";
 import type { WebhookNodeConfig } from "./types";
+import { fillWebhookFields, webhookBodyMode } from "./webhook-body";
 
 const TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 256 * 1024;
@@ -51,7 +52,14 @@ export async function runWebhookStep(
   cfg: WebhookNodeConfig,
   values: PlaceholderValues & { conversationId: string | null },
 ): Promise<{ status: number; vars: Record<string, string> }> {
-  const url = interpolateUrl(cfg.url, values);
+  const post = cfg.method !== "GET";
+  const fields = fillWebhookFields(cfg.fields, values);
+  let url = interpolateUrl(cfg.url, values);
+  if (!post && Object.keys(fields).length > 0) {
+    const withFields = new URL(url);
+    for (const [k, v] of Object.entries(fields)) withFields.searchParams.append(k, v);
+    url = withFields.href;
+  }
   // Checked after filling in placeholders: an answer could name the host.
   if (!(await isDeliverableUrl(url))) throw new Error("this address is not allowed");
 
@@ -62,7 +70,6 @@ export async function runWebhookStep(
     headers[name] = interpolateVars(h.value, values).replace(/[\r\n]+/g, " ");
   }
 
-  const post = cfg.method !== "GET";
   if (post && !Object.keys(headers).some((n) => n.toLowerCase() === "content-type")) {
     headers["Content-Type"] = "application/json";
   }
@@ -70,18 +77,21 @@ export async function runWebhookStep(
   const answers = Object.fromEntries(
     Object.entries(values.vars).filter(([k]) => !k.startsWith("_")),
   );
+  const mode = webhookBodyMode(cfg);
+  const body = () => {
+    if (mode === "fields") return JSON.stringify(fields);
+    if (mode === "json" && cfg.body?.trim()) return interpolateJson(cfg.body, values);
+    return JSON.stringify({
+      conversation_id: values.conversationId,
+      contact: values.contact ?? null,
+      custom_fields: values.custom,
+      vars: answers,
+    });
+  };
   const res = await fetch(url, {
     method: post ? "POST" : "GET",
     headers,
-    body: post
-      ? cfg.body?.trim()
-        ? interpolateJson(cfg.body, values)
-        : JSON.stringify({
-            conversation_id: values.conversationId,
-            contact: values.contact ?? null,
-            vars: answers,
-          })
-      : undefined,
+    body: post ? body() : undefined,
     // A public address could redirect to an internal one.
     redirect: "manual",
     signal: AbortSignal.timeout(TIMEOUT_MS),

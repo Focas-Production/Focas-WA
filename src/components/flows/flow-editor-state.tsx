@@ -241,6 +241,11 @@ export function defaultConfigFor(type: NodeType): Record<string, unknown> {
         method: "POST",
         url: "",
         headers: [],
+        body_mode: "fields",
+        fields: [
+          { name: "name", value: "{{contact.name}}" },
+          { name: "phone", value: "{{contact.phone}}" },
+        ],
         body: "",
         save: [],
         next_node_key: "",

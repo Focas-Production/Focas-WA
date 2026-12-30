@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import type { FlowFallbackPolicy } from '@/lib/flows/types';
 import { useFlowEditor } from './flow-editor-state';
-import { Choice } from './forms/action-forms';
+import { Choice } from './forms/fields';
 
 /** Longest a chatbot may wait for a reply. */
 const MAX_HOURS = 30 * 24;
