@@ -23,6 +23,8 @@ export interface ApiConversation {
   contact: {
     id: string;
     phone: string;
+    /** WhatsApp business-scoped user id (BSUID), when known. */
+    user_id: string | null;
     name: string | null;
     email: string | null;
     company: string | null;
@@ -66,6 +68,7 @@ export function serializeConversation(conv: Conversation): ApiConversation {
       ? {
           id: c.id,
           phone: c.phone,
+          user_id: c.wa_user_id ?? null,
           name: c.name ?? null,
           email: c.email ?? null,
           company: c.company ?? null,

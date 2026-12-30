@@ -4,10 +4,7 @@ import { Suspense, useState, useCallback, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
-import {
-  CONVERSATION_SELECT,
-  normalizeConversation,
-} from "@/lib/inbox/conversations";
+import { fetchChatsById, mergeChats } from "@/lib/inbox/chat-list";
 import type { Conversation, Message, Contact, ConversationStatus } from "@/types";
 import { useRealtime } from "@/hooks/use-realtime";
 import { ConversationList } from "@/components/inbox/conversation-list";
@@ -72,6 +69,8 @@ function InboxPageInner() {
   useEffect(() => {
     try {
       const stored = localStorage.getItem(CONTACT_PANEL_STORAGE_KEY);
+      // Not in the initializer: see above.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       if (stored !== null) setContactPanelOpen(stored === "true");
     } catch {
       // localStorage can throw in private-browsing / sandboxed contexts.
@@ -96,11 +95,25 @@ function InboxPageInner() {
   // elsewhere.
   const autoSelectedForDeepLinkRef = useRef<string | null>(null);
 
-  // Tracks conversations whose hydrate fetch is currently in flight. The
-  // conv-INSERT and the first-message-INSERT events both call into
-  // hydrateConversation; the dedupe here keeps it at one refetch per
-  // new conversation even when both events arrive within milliseconds.
-  const hydratingConvIdsRef = useRef<Set<string>>(new Set());
+  /**
+   * When each conversation last changed here (live event or click). A page
+   * that was requested before that is older news about that conversation.
+   */
+  const changedAtRef = useRef<Map<string, number>>(new Map());
+  const markChanged = useCallback((convId: string) => {
+    changedAtRef.current.set(convId, Date.now());
+  }, []);
+  const mergeLoaded = useCallback(
+    (loaded: Conversation[], page: { append: boolean; requestedAt: number }) => {
+      setConversations((prev) =>
+        mergeChats(prev, loaded, {
+          append: page.append,
+          changedMeanwhile: (id) => (changedAtRef.current.get(id) ?? -1) >= page.requestedAt,
+        }),
+      );
+    },
+    [],
+  );
 
   /**
    * Synchronous mirror of the conversation ids currently in `conversations`
@@ -120,57 +133,47 @@ function InboxPageInner() {
     knownConvIdsRef.current = next;
   }, [conversations]);
 
-  // Pull the conversation row with its `contact` joined and merge it
-  // into state. Needed because Supabase Realtime payloads only carry the
-  // row's own columns — a brand-new conversation arrives without a
-  // contact, which surfaced as "Unknown" names, empty avatars, and
-  // (when the conv-INSERT event was delayed past the message-INSERT)
-  // conversations stuck on "No messages yet" until the user reloaded.
-  // Also self-heals if a realtime event was missed: callers can invoke
-  // this whenever they reference a conversation id they don't recognise.
-  const hydrateConversation = useCallback(async (convId: string) => {
-    if (hydratingConvIdsRef.current.has(convId)) return;
-    hydratingConvIdsRef.current.add(convId);
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase
-        .from("conversations")
-        .select(CONVERSATION_SELECT)
-        .eq("id", convId)
-        .maybeSingle();
-      if (error) {
-        // Supabase errors have non-enumerable properties — log fields
-        // explicitly so the console message isn't just `{}`.
-        console.error("Failed to hydrate conversation:", {
-          message: error.message,
-          details: error.details,
-          hint: error.hint,
-          code: error.code,
-        });
-        return;
-      }
-      if (!data) return;
-      const fetched = normalizeConversation(data);
-      setConversations((prev) => {
-        const existing = prev.find((c) => c.id === fetched.id);
-        if (existing) {
-          // Already in state — keep its fields (a realtime UPDATE may
-          // have landed while the fetch was in flight and patched
-          // last_message_text / unread_count to fresher values than
-          // the row we just read). Only backfill `contact`, which the
-          // realtime payloads never carry.
-          return prev.map((c) =>
-            c.id === fetched.id
-              ? { ...c, contact: c.contact ?? fetched.contact }
-              : c,
+  // Pull conversation rows with their `contact` joined and merge them into
+  // state. Needed because Supabase Realtime payloads only carry the row's
+  // own columns, and because only the chats scrolled to are loaded: any
+  // event may be about one we don't have. Ids are collected briefly, so the
+  // several events of one message, or a campaign, cost one request.
+  const activeIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeIdRef.current = activeConversation?.id ?? null;
+  }, [activeConversation?.id]);
+  const wantedConvIdsRef = useRef<Set<string>>(new Set());
+  const hydrateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (hydrateTimerRef.current) clearTimeout(hydrateTimerRef.current);
+      hydrateTimerRef.current = null;
+    },
+    [],
+  );
+  const hydrateConversation = useCallback(
+    (convId: string) => {
+      wantedConvIdsRef.current.add(convId);
+      if (hydrateTimerRef.current) return;
+      hydrateTimerRef.current = setTimeout(async () => {
+        hydrateTimerRef.current = null;
+        const ids = [...wantedConvIdsRef.current];
+        wantedConvIdsRef.current.clear();
+        const requestedAt = Date.now();
+        try {
+          const chats = await fetchChatsById(createClient(), ids);
+          mergeLoaded(
+            // The open conversation is being read right now.
+            chats.map((c) => (c.id === activeIdRef.current ? { ...c, unread_count: 0 } : c)),
+            { append: true, requestedAt },
           );
+        } catch (error) {
+          console.error("Failed to hydrate conversations:", error);
         }
-        return [fetched, ...prev];
-      });
-    } finally {
-      hydratingConvIdsRef.current.delete(convId);
-    }
-  }, []);
+      }, 250);
+    },
+    [mergeLoaded],
+  );
 
   // Check WhatsApp connection status on mount
   useEffect(() => {
@@ -218,6 +221,7 @@ function InboxPageInner() {
       const newMsg = event.new;
 
       if (event.eventType === "INSERT") {
+        markChanged(newMsg.conversation_id);
         // Add to messages if it belongs to active conversation
         if (
           activeConversation &&
@@ -272,7 +276,7 @@ function InboxPageInner() {
         );
       }
     },
-    [activeConversation, hydrateConversation]
+    [activeConversation, hydrateConversation, markChanged]
   );
 
   // Handle realtime conversation events
@@ -282,7 +286,12 @@ function InboxPageInner() {
       new: Conversation;
       old: Partial<Conversation>;
     }) => {
+      if (event.eventType === "DELETE") {
+        setConversations((prev) => prev.filter((c) => c.id !== event.old.id));
+        return;
+      }
       const conv = event.new;
+      markChanged(conv.id);
 
       if (event.eventType === "INSERT") {
         // Prepend immediately for snappy UX so the new conv shows in the
@@ -334,7 +343,7 @@ function InboxPageInner() {
         }
       }
     },
-    [activeConversation, hydrateConversation]
+    [activeConversation, hydrateConversation, markChanged]
   );
 
   // Subscribe to realtime. The `isConnected` flag below feeds the
@@ -364,6 +373,8 @@ function InboxPageInner() {
     if (isConnected && !wasConnectedRef.current) {
       // false → true transition
       if (initialConnectDoneRef.current) {
+        // Reacts to the websocket, an external system.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setResyncToken((n) => n + 1);
       } else {
         initialConnectDoneRef.current = true;
@@ -401,49 +412,50 @@ function InboxPageInner() {
   }, []);
 
   const handleConversationsLoaded = useCallback(
-    (loaded: Conversation[]) => {
-      setConversations(loaded);
+    (loaded: Conversation[], page: { append: boolean; requestedAt: number }) => {
+      mergeLoaded(loaded, page);
       // Resolve a pending deep-link here rather than in an effect — this
       // is an event handler, so the setState calls below are allowed by
       // react-hooks/set-state-in-effect. Runs once per ?c=<id> URL value
-      // via the ref, so realtime refreshes of the list can't snap the
-      // user back to the deep-linked thread after they've navigated.
-      if (
-        deepLinkConvId &&
-        autoSelectedForDeepLinkRef.current !== deepLinkConvId &&
-        loaded.length > 0
-      ) {
-        autoSelectedForDeepLinkRef.current = deepLinkConvId;
-        // If the deep-linked conversation is already the active one
-        // (e.g. because the user clicked it in the list and we
-        // router.replace()'d the URL, which made the ConversationList
-        // refetch and land us back here), do NOT re-apply it. Doing so
-        // would setMessages([]) on a thread whose messages have
-        // already been loaded by MessageThread — and because
-        // conversationId didn't change, MessageThread wouldn't
-        // refetch. The thread would read "No messages yet" until a
-        // full page reload rehydrated state from scratch.
-        if (activeConversation?.id === deepLinkConvId) return;
-        const match = loaded.find((c) => c.id === deepLinkConvId);
-        if (match) {
-          setActiveConversation(match);
-          setActiveContact(match.contact ?? null);
-          setMessages([]);
-          // Mirror the optimistic unread reset that handleSelectConversation
-          // does — the user just deep-linked into this conv, treat that the
-          // same as a click. Leaves activeConversation.unread_count alone so
-          // the MessageThread reset effect still fires the server UPDATE.
-          if (match.unread_count > 0) {
-            setConversations((prev) =>
-              prev.map((c) =>
-                c.id === match.id ? { ...c, unread_count: 0 } : c,
-              ),
-            );
-          }
+      // via the ref, so refreshes of the list can't snap the user back to
+      // the deep-linked thread after they've navigated.
+      if (!deepLinkConvId || autoSelectedForDeepLinkRef.current === deepLinkConvId) return;
+      autoSelectedForDeepLinkRef.current = deepLinkConvId;
+      // Already open (the user clicked it in the list): re-applying it would
+      // setMessages([]) on a thread MessageThread won't load again.
+      if (activeConversation?.id === deepLinkConvId) return;
+
+      const open = (conv: Conversation) => {
+        setActiveConversation(conv);
+        setActiveContact(conv.contact ?? null);
+        setMessages([]);
+        // Same optimistic unread reset as handleSelectConversation. Leaves
+        // activeConversation.unread_count alone so the MessageThread reset
+        // effect still fires the server UPDATE.
+        if (conv.unread_count > 0) {
+          markChanged(conv.id);
+          setConversations((prev) =>
+            prev.map((c) => (c.id === conv.id ? { ...c, unread_count: 0 } : c)),
+          );
         }
+      };
+      const match = loaded.find((c) => c.id === deepLinkConvId);
+      if (match) {
+        open(match);
+        return;
       }
+      // An older chat, further down than the first page.
+      fetchChatsById(createClient(), [deepLinkConvId]).then(
+        ([conv]) => {
+          // Unless another chat was picked, or this one closed, meanwhile.
+          if (conv && autoSelectedForDeepLinkRef.current === conv.id) open(conv);
+        },
+        (error) => {
+          console.error("Failed to open the linked conversation:", error);
+        },
+      );
     },
-    [deepLinkConvId, activeConversation?.id]
+    [deepLinkConvId, activeConversation?.id, mergeLoaded, markChanged]
   );
 
   const handleSelectConversation = useCallback(
@@ -465,6 +477,7 @@ function InboxPageInner() {
       // here means the user sees the badge disappear the instant they
       // click instead of waiting for the round-trip — and it persists
       // even if the realtime UPDATE is dropped.
+      markChanged(conv.id);
       setConversations((prev) =>
         prev.map((c) =>
           c.id === conv.id && c.unread_count > 0
@@ -485,7 +498,7 @@ function InboxPageInner() {
       // replace() to avoid polluting browser history with every click.
       router.replace(`/inbox?c=${conv.id}`, { scroll: false });
     },
-    [activeConversation?.id, router]
+    [activeConversation?.id, router, markChanged]
   );
 
   // Mobile "back" — deselect the conversation so the list pane comes
@@ -524,6 +537,7 @@ function InboxPageInner() {
 
   const handleStatusChange = useCallback(
     (conversationId: string, status: ConversationStatus) => {
+      markChanged(conversationId);
       setConversations((prev) =>
         prev.map((c) => (c.id === conversationId ? { ...c, status } : c))
       );
@@ -531,11 +545,12 @@ function InboxPageInner() {
         setActiveConversation((prev) => (prev ? { ...prev, status } : prev));
       }
     },
-    [activeConversation]
+    [activeConversation, markChanged]
   );
 
   const handleAssignChange = useCallback(
     (conversationId: string, assignedAgentId: string | null) => {
+      markChanged(conversationId);
       setConversations((prev) =>
         prev.map((c) =>
           c.id === conversationId
@@ -551,7 +566,7 @@ function InboxPageInner() {
         );
       }
     },
-    [activeConversation]
+    [activeConversation, markChanged]
   );
 
   // On mobile (<lg) we show a SINGLE pane — either the list or the
@@ -632,7 +647,10 @@ function InboxPageInner() {
             toggle — which is itself desktop-only — never affects it. */}
         {contactPanelOpen && (
           <div className="hidden lg:block">
-            <ContactSidebar contact={activeContact} />
+            <ContactSidebar
+              contact={activeContact}
+              refreshKey={`${messages.at(-1)?.id}:${resyncToken}`}
+            />
           </div>
         )}
       </div>

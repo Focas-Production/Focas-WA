@@ -281,6 +281,26 @@ describe('runBroadcast', () => {
     expect(h.tables.conversations[0].contact_id).toBe('c00000')
   })
 
+  it('sends to a hidden number by user id, except login codes', async () => {
+    seed({ recipients: 2 })
+    Object.assign(h.tables.contacts[0], { phone: '', wa_user_id: 'IN.11' })
+    await runBroadcast(BID)
+    expect(send.mock.calls.map(([a]) => a.to).sort()).toEqual(['919884000001', 'IN.11'])
+    expect(recipients().every((r) => r.status === 'sent')).toBe(true)
+    expect(h.tables.contacts[0].phone).toBe('')
+
+    send.mockClear()
+    seed({ recipients: 2 })
+    Object.assign(h.tables.contacts[0], { phone: '', wa_user_id: 'IN.11' })
+    h.tables.message_templates = [
+      { id: 't', user_id: 'owner1', account_id: 'acc1', name: 'promo', language: 'en_US', category: 'AUTHENTICATION', body_text: 'x', buttons: [] },
+    ]
+    await runBroadcast(BID)
+    expect(send.mock.calls.map(([a]) => a.to)).toEqual(['919884000001'])
+    expect(recipients()[0]).toMatchObject({ status: 'failed', error_message: expect.stringMatching(/hides their phone number/) })
+    expect(recipients()[1].status).toBe('sent')
+  })
+
   it('retries a Meta outage and then succeeds', async () => {
     seed({ recipients: 1 })
     send.mockRejectedValueOnce(new MetaApiError('Service unavailable', 503))

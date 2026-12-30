@@ -9,6 +9,8 @@ export interface FakeDb {
   tables: Record<string, Row[]>
   /** Called before every insert; return an error to simulate failures. */
   onInsert?: (table: string, row: Row) => { code: string; message: string } | null
+  /** Called for each row an update would change; return an error to refuse it. */
+  onUpdate?: (table: string, row: Row, patch: Row) => { code: string; message: string } | null
   /** Throw on any access to this table (simulates DB outage). */
   failTable?: string
   from: (table: string) => Builder
@@ -69,6 +71,21 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
     this.filters.push((r) => vs.includes(r[col]))
     return this
   }
+  /** Only the "%suffix" form. Generates `phone_normalized` like the DB does. */
+  like(col: string, pattern: string) {
+    const value = (r: Row) =>
+      col === 'phone_normalized' ? String(r.phone ?? '').replace(/\D/g, '') : String(r[col] ?? '')
+    this.filters.push((r) => value(r).endsWith(pattern.replace(/^%/, '')))
+    return this
+  }
+  /** Only `is.null` and `neq."value"`, separated by commas. */
+  or(expression: string) {
+    const parts = expression.split(',').map((part) => part.match(/^(\w+)\.(is\.null|neq\."(.*)")$/)!)
+    this.filters.push((r) =>
+      parts.some(([, col, op, v]) => (op === 'is.null' ? r[col] == null : r[col] != null && r[col] !== v)),
+    )
+    return this
+  }
   gte(col: string, v: unknown) {
     this.filters.push((r) => String(r[col]) >= String(v))
     return this
@@ -99,6 +116,10 @@ class Builder implements PromiseLike<{ data: unknown; error: unknown }> {
     }
     if (this.op === 'update') {
       const hit = this.rows().filter(match)
+      for (const row of hit) {
+        const err = this.db.onUpdate?.(this.table, row, this.payload!) ?? null
+        if (err) return { data: [], error: err }
+      }
       hit.forEach((r) => Object.assign(r, this.payload))
       return { data: hit, error: null }
     }

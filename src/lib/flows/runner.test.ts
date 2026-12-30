@@ -395,3 +395,13 @@ describe("catalog, UTM and Google Sheets steps", () => {
     expect(errors()).toEqual(["google_sheet_failed"]);
   });
 });
+
+it("records what started each chatbot", async () => {
+  bot("hi", [["go", "start_flow", { flow_id: "next" }]]);
+  bot("next", [msg("m", "Yo"), END]);
+  await say("hi");
+  const by = (h.db.tables.flow_run_events ?? [])
+    .filter((e) => e.event_type === "started")
+    .map((e) => (e.payload as { started_by: unknown }).started_by);
+  expect(by).toEqual([{ source: "keyword" }, { source: "chatbot", id: "hi", name: "hi" }]);
+});

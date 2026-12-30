@@ -26,6 +26,8 @@ describe('serializeContact', () => {
     expect(serializeContact(row)).toEqual({
       id: 'c1',
       phone: '+14155550123',
+      user_id: null,
+      username: null,
       name: 'Jane',
       email: null,
       company: 'Acme',

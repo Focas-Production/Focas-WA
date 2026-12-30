@@ -148,6 +148,50 @@
     }
   },
   "Inbox": {
+    "chatEvents": {
+      "started": "Started: Chatbot <b>{name}</b>",
+      "finished": "Finished: Chatbot <b>{name}</b>",
+      "expired": "Expired: Chatbot <b>{name}</b> (no answer from the customer)",
+      "handedOff": "Chatbot <b>{name}</b> handed over to your team",
+      "replaced": "Stopped: Chatbot <b>{name}</b>, another one was started",
+      "stoppedByAgent": "Stopped: Chatbot <b>{name}</b>, a team member replied",
+      "stoppedByApi": "Stopped: Chatbot <b>{name}</b>, a message was sent through the API",
+      "failed": "Failed: Chatbot <b>{name}</b>",
+      "deleted": "(deleted)",
+      "by": {
+        "keyword": "by its keyword",
+        "keywordNamed": "by keyword <b>{name}</b>",
+        "first_message": "by the first message",
+        "first_messageNamed": "by the first message",
+        "rule": "by a rule",
+        "ruleNamed": "by rule <b>{name}</b>",
+        "chatbot": "by another chatbot",
+        "chatbotNamed": "by chatbot <b>{name}</b>",
+        "inbox": "manually",
+        "inboxNamed": "manually by <b>{name}</b>",
+        "api": "by the API",
+        "apiNamed": "by the API (key <b>{name}</b>)"
+      }
+    },
+    "triggerChatbot": {
+      "title": "Trigger chatbot",
+      "description": "Starts the chatbot in this chat right away.",
+      "search": "Search chatbots",
+      "empty": "No active chatbots. Activate one under Chatbots first.",
+      "noMatch": "No chatbot matches your search.",
+      "loadFailed": "The chatbots could not be loaded. Close this and try again.",
+      "started": "“{name}” started",
+      "startFailed": "The chatbot could not be started",
+      "replaceNamed": "“{running}” is still running for this contact. Stop it and start “{name}”?",
+      "replaceAny": "Another chatbot is still running for this contact. Stop it and start “{name}”?",
+      "replace": "Stop it and start",
+      "back": "Back",
+      "errors": {
+        "session_expired": "The customer hasn't written in the last 24 hours. Send a template first.",
+        "chatbot_not_active": "This chatbot is no longer active.",
+        "chatbot_not_found": "This chatbot was deleted."
+      }
+    },
     "page": {
       "whatsappNotConnected": "WhatsApp® is not connected. Go to Settings to connect your account."
     },
@@ -162,6 +206,9 @@
       "company": "Company",
       "allCompanies": "All companies",
       "clearAll": "Clear all",
+      "loading": "Loading conversations",
+      "loadFailed": "Couldn't load conversations",
+      "tryAgain": "Try again",
       "noConversations": "No conversations found",
       "noMessagesYet": "No messages yet",
       "unknown": "Unknown",
@@ -195,12 +242,15 @@
       "yesterday": "Yesterday"
     },
     "sessionTimer": {
+      "openHint": "You can reply freely for another {time} hours. After that, only template messages can be sent until the customer writes again.",
+      "openHintSocial": "You can reply for another {time}. After that, the customer has to write first.",
+      "closedHint": "The customer hasn't written in the last 24 hours. Only template messages can be sent.",
+      "closedHintSocial": "The reply window is closed. The customer has to write first.",
       "expired": "Expired",
-      "xhRemaining": "{hours}h remaining",
-      "xmRemaining": "{minutes}m remaining",
       "noCustomerMessages": "No customer messages"
     },
     "composer": {
+      "triggerChatbot": "Trigger chatbot",
       "draftHint": "Tap the ✨ to draft a reply with AI — you can edit it before sending",
       "sessionExpiredHint": "24-hour session expired. Use a template to re-engage.",
       "templates": "Templates",
@@ -292,8 +342,17 @@
       "notes": "Notes",
       "deals": "Deals",
       "noTags": "No tags",
+      "customFields": "Custom fields",
+      "noCustomFields": "No custom fields filled in",
       "noDeals": "No deals",
-      "addNotePlaceholder": "Add a note..."
+      "addNotePlaceholder": "Add a note...",
+      "numberHidden": "Phone number hidden",
+      "numberHiddenHint": "This customer uses a WhatsApp username, so WhatsApp doesn't share their number. You can still reply here.",
+      "askForNumber": "Ask for phone number",
+      "askingForNumber": "Asking…",
+      "askedForNumber": "Request sent. The number is saved here once the customer shares it.",
+      "askForNumberFailed": "Couldn't ask for the phone number",
+      "askForNumberText": "Please share your phone number so that our team can contact you."
     },
     "aiBanner": {
       "pausedTitle": "AI assistant is paused here",
@@ -365,7 +424,8 @@
       "toastCampaignAllowed": "Campaigns allowed for this contact",
       "toastCampaignOptedOut": "Contact opted out of campaigns",
       "toastBulkCampaignAllowed": "Campaigns allowed for {count} contacts",
-      "toastBulkCampaignOptedOut": "{count} contacts opted out of campaigns"
+      "toastBulkCampaignOptedOut": "{count} contacts opted out of campaigns",
+      "numberHidden": "Number hidden"
     },
     "form": {
       "addTitle": "Add Contact",
@@ -476,7 +536,8 @@
       "blocked": "Off — these messages are not sent",
       "blockedSince": "Off since {date} — these messages are not sent",
       "toastPermissionFailed": "Failed to update messaging permission",
-      "toastPermissionSaved": "Messaging permission updated"
+      "toastPermissionSaved": "Messaging permission updated",
+      "numberHidden": "Number hidden"
     },
     "importModal": {
       "title": "Import Contacts",

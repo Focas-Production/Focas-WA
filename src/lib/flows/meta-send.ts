@@ -12,11 +12,9 @@ import {
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
-  sanitizePhoneForMeta,
-  isValidE164,
-  phoneVariants,
   isRecipientNotAllowedError,
 } from '@/lib/whatsapp/phone-utils'
+import { recipientAttempts, recipientOf } from '@/lib/whatsapp/recipient'
 import { supabaseAdmin } from './admin-client'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import { catalogMessage, catalogProblems, parseCatalog } from '@/lib/whatsapp/catalog'
@@ -82,17 +80,17 @@ export async function engineSendText(
 
   const { data: contact, error: contactErr } = await db
     .from('contacts')
-    .select('id, phone')
+    .select('*')
     .eq('id', args.contactId)
     .eq('account_id', args.accountId)
     .maybeSingle()
-  if (contactErr || !contact?.phone) {
+  if (contactErr || !contact) {
     throw new Error('contact not found for this account')
   }
 
-  const sanitized = sanitizePhoneForMeta(contact.phone)
-  if (!isValidE164(sanitized)) {
-    throw new Error(`contact phone invalid: ${contact.phone}`)
+  const recipient = recipientOf(contact)
+  if (!recipient) {
+    throw new Error(contact.phone ? `contact phone invalid: ${contact.phone}` : 'contact has no phone number')
   }
 
   const { data: config, error: configErr } = await db
@@ -116,14 +114,14 @@ export async function engineSendText(
     return r.messageId
   }
 
-  const variants = phoneVariants(sanitized)
-  let workingPhone = sanitized
+  const variants = recipientAttempts(recipient)
+  let workingRecipient = recipient
   let waMessageId = ''
   let lastError: unknown = null
   for (const v of variants) {
     try {
       waMessageId = await attempt(v)
-      workingPhone = v
+      workingRecipient = v
       lastError = null
       break
     } catch (err) {
@@ -134,8 +132,8 @@ export async function engineSendText(
   }
   if (lastError) throw lastError
 
-  if (workingPhone !== sanitized) {
-    await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id)
+  if (workingRecipient !== recipient) {
+    await db.from('contacts').update({ phone: workingRecipient }).eq('id', contact.id)
   }
 
   const { error: msgErr } = await db.from('messages').insert({
@@ -216,17 +214,17 @@ export async function engineSendMedia(
 
   const { data: contact, error: contactErr } = await db
     .from('contacts')
-    .select('id, phone')
+    .select('*')
     .eq('id', args.contactId)
     .eq('account_id', args.accountId)
     .maybeSingle()
-  if (contactErr || !contact?.phone) {
+  if (contactErr || !contact) {
     throw new Error('contact not found for this account')
   }
 
-  const sanitized = sanitizePhoneForMeta(contact.phone)
-  if (!isValidE164(sanitized)) {
-    throw new Error(`contact phone invalid: ${contact.phone}`)
+  const recipient = recipientOf(contact)
+  if (!recipient) {
+    throw new Error(contact.phone ? `contact phone invalid: ${contact.phone}` : 'contact has no phone number')
   }
 
   const { data: config, error: configErr } = await db
@@ -253,14 +251,14 @@ export async function engineSendMedia(
     return r.messageId
   }
 
-  const variants = phoneVariants(sanitized)
-  let workingPhone = sanitized
+  const variants = recipientAttempts(recipient)
+  let workingRecipient = recipient
   let waMessageId = ''
   let lastError: unknown = null
   for (const v of variants) {
     try {
       waMessageId = await attempt(v)
-      workingPhone = v
+      workingRecipient = v
       lastError = null
       break
     } catch (err) {
@@ -271,8 +269,8 @@ export async function engineSendMedia(
   }
   if (lastError) throw lastError
 
-  if (workingPhone !== sanitized) {
-    await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id)
+  if (workingRecipient !== recipient) {
+    await db.from('contacts').update({ phone: workingRecipient }).eq('id', contact.id)
   }
 
   // content_type='image'|'video'|'document' — these are already in the
@@ -562,17 +560,17 @@ async function sendInteractiveViaMeta(
   // Migration 017 moved both tables to account-scoped tenancy.
   const { data: contact, error: contactErr } = await db
     .from('contacts')
-    .select('id, phone')
+    .select('*')
     .eq('id', input.contactId)
     .eq('account_id', input.accountId)
     .maybeSingle()
-  if (contactErr || !contact?.phone) {
+  if (contactErr || !contact) {
     throw new Error('contact not found for this account')
   }
 
-  const sanitized = sanitizePhoneForMeta(contact.phone)
-  if (!isValidE164(sanitized)) {
-    throw new Error(`contact phone invalid: ${contact.phone}`)
+  const recipient = recipientOf(contact)
+  if (!recipient) {
+    throw new Error(contact.phone ? `contact phone invalid: ${contact.phone}` : 'contact has no phone number')
   }
 
   const { data: config, error: configErr } = await db
@@ -636,14 +634,14 @@ async function sendInteractiveViaMeta(
   // Same phone-variant retry as automations/meta-send.ts. Numbers
   // registered with/without a trunk 0 + Meta's sandbox quirks all
   // need this to reliably land a message.
-  const variants = phoneVariants(sanitized)
-  let workingPhone = sanitized
+  const variants = recipientAttempts(recipient)
+  let workingRecipient = recipient
   let waMessageId = ''
   let lastError: unknown = null
   for (const v of variants) {
     try {
       waMessageId = await attempt(v)
-      workingPhone = v
+      workingRecipient = v
       lastError = null
       break
     } catch (err) {
@@ -654,8 +652,8 @@ async function sendInteractiveViaMeta(
   }
   if (lastError) throw lastError
 
-  if (workingPhone !== sanitized) {
-    await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id)
+  if (workingRecipient !== recipient) {
+    await db.from('contacts').update({ phone: workingRecipient }).eq('id', contact.id)
   }
 
   // Persist the bot's prompt to the messages table so it appears in

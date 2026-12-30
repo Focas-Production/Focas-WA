@@ -56,11 +56,14 @@ import {
   MetaApiError,
   type PhoneSendingProfile,
 } from '@/lib/whatsapp/meta-api'
+import {
+  AUTH_TEMPLATE_NEEDS_PHONE,
+  needsPhoneNumber,
+  recipientAttempts,
+  recipientOf,
+} from '@/lib/whatsapp/recipient'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
-  sanitizePhoneForMeta,
-  isValidE164,
-  phoneVariants,
   isRecipientNotAllowedError,
 } from '@/lib/whatsapp/phone-utils'
 import { isMessageTemplate } from '@/lib/whatsapp/template-row-guard'
@@ -801,9 +804,13 @@ async function deliver(broadcast: ClaimedBroadcast, resumed: boolean): Promise<v
       if (!claimed) return
 
       const contact = recipient.contact
-      const phone = sanitizePhoneForMeta(contact?.phone ?? '')
-      if (!contact || !isValidE164(phone)) {
+      const phoneOrId = recipientOf(contact)
+      if (!contact || !phoneOrId) {
         await recordResult(recipient.id, { status: 'failed', error_message: 'Invalid phone number' })
+        return
+      }
+      if (needsPhoneNumber(phoneOrId, templateRow?.category)) {
+        await recordResult(recipient.id, { status: 'failed', error_message: AUTH_TEMPLATE_NEEDS_PHONE })
         return
       }
       // Re-checked at send time (the contact row is loaded fresh with
@@ -836,7 +843,7 @@ async function deliver(broadcast: ClaimedBroadcast, resumed: boolean): Promise<v
 
       attempts: for (let attempt = 0; attempt < MAX_SEND_ATTEMPTS; attempt++) {
         retry = false
-        for (const variant of phoneVariants(phone)) {
+        for (const variant of recipientAttempts(phoneOrId)) {
           await pacer.take()
           try {
             const result = await sendTemplateMessage({
@@ -877,7 +884,7 @@ async function deliver(broadcast: ClaimedBroadcast, resumed: boolean): Promise<v
           whatsapp_message_id: messageId,
           template_name: broadcast.template_name,
           language: broadcast.template_language,
-          phone: contact.phone,
+          phone: contact.phone || null,
           source: 'broadcast',
         })
         return
@@ -896,7 +903,7 @@ async function deliver(broadcast: ClaimedBroadcast, resumed: boolean): Promise<v
       await recordResult(recipient.id, { status: 'failed', error_message: message })
       void dispatchWebhookEvent(db, broadcast.account_id, 'template.message.failed', {
         template_name: broadcast.template_name,
-        phone: contact.phone,
+        phone: contact.phone || null,
         error: message,
         source: 'broadcast',
       })

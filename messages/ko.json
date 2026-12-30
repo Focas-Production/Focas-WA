@@ -148,6 +148,50 @@
     }
   },
   "Inbox": {
+    "chatEvents": {
+      "started": "시작됨: 챗봇 <b>{name}</b>",
+      "finished": "완료됨: 챗봇 <b>{name}</b>",
+      "expired": "만료됨: 챗봇 <b>{name}</b> (고객 응답 없음)",
+      "handedOff": "챗봇 <b>{name}</b>이(가) 팀에 인계함",
+      "replaced": "중지됨: 챗봇 <b>{name}</b>, 다른 챗봇이 시작됨",
+      "stoppedByAgent": "중지됨: 챗봇 <b>{name}</b>, 팀원이 답장함",
+      "stoppedByApi": "중지됨: 챗봇 <b>{name}</b>, API로 메시지가 전송됨",
+      "failed": "실패: 챗봇 <b>{name}</b>",
+      "deleted": "(삭제됨)",
+      "by": {
+        "keyword": "· 키워드",
+        "keywordNamed": "· 키워드 <b>{name}</b>",
+        "first_message": "· 첫 메시지",
+        "first_messageNamed": "· 첫 메시지",
+        "rule": "· 규칙",
+        "ruleNamed": "· 규칙 <b>{name}</b>",
+        "chatbot": "· 다른 챗봇",
+        "chatbotNamed": "· 챗봇 <b>{name}</b>",
+        "inbox": "· 수동",
+        "inboxNamed": "· <b>{name}</b> 수동 실행",
+        "api": "· API",
+        "apiNamed": "· API (키 <b>{name}</b>)"
+      }
+    },
+    "triggerChatbot": {
+      "title": "챗봇 실행",
+      "description": "이 채팅에서 챗봇을 바로 시작합니다.",
+      "search": "챗봇 검색",
+      "empty": "활성 챗봇이 없습니다. 먼저 챗봇 메뉴에서 활성화하세요.",
+      "noMatch": "검색과 일치하는 챗봇이 없습니다.",
+      "loadFailed": "챗봇을 불러오지 못했습니다. 닫고 다시 시도하세요.",
+      "started": "“{name}” 시작됨",
+      "startFailed": "챗봇을 시작하지 못했습니다",
+      "replaceNamed": "이 연락처에서 “{running}”이(가) 아직 실행 중입니다. 중지하고 “{name}”을(를) 시작할까요?",
+      "replaceAny": "이 연락처에서 다른 챗봇이 아직 실행 중입니다. 중지하고 “{name}”을(를) 시작할까요?",
+      "replace": "중지하고 시작",
+      "back": "뒤로",
+      "errors": {
+        "session_expired": "고객이 최근 24시간 동안 메시지를 보내지 않았습니다. 먼저 템플릿을 보내세요.",
+        "chatbot_not_active": "이 챗봇은 더 이상 활성 상태가 아닙니다.",
+        "chatbot_not_found": "이 챗봇은 삭제되었습니다."
+      }
+    },
     "page": {
       "whatsappNotConnected": "WhatsApp®이 연결되어 있지 않습니다. 설정으로 이동해 계정을 연결하세요."
     },
@@ -162,6 +206,9 @@
       "company": "회사",
       "allCompanies": "전체 회사",
       "clearAll": "모두 지우기",
+      "loading": "대화 불러오는 중",
+      "loadFailed": "대화를 불러오지 못했습니다",
+      "tryAgain": "다시 시도",
       "noConversations": "대화를 찾을 수 없습니다",
       "noMessagesYet": "아직 메시지가 없습니다",
       "unknown": "알 수 없음",
@@ -195,12 +242,15 @@
       "yesterday": "어제"
     },
     "sessionTimer": {
+      "openHint": "앞으로 {time} 동안 자유롭게 답장할 수 있습니다. 이후에는 고객이 다시 메시지를 보낼 때까지 템플릿만 보낼 수 있습니다.",
+      "openHintSocial": "앞으로 {time} 동안 답장할 수 있습니다. 이후에는 고객이 먼저 메시지를 보내야 합니다.",
+      "closedHint": "고객이 최근 24시간 동안 메시지를 보내지 않았습니다. 템플릿만 보낼 수 있습니다.",
+      "closedHintSocial": "답장 가능 시간이 지났습니다. 고객이 먼저 메시지를 보내야 합니다.",
       "expired": "만료됨",
-      "xhRemaining": "{hours}시간 남음",
-      "xmRemaining": "{minutes}분 남음",
       "noCustomerMessages": "고객 메시지 없음"
     },
     "composer": {
+      "triggerChatbot": "챗봇 실행",
       "draftHint": "✨를 눌러 AI로 답장 초안을 작성하세요 — 보내기 전에 수정할 수 있습니다",
       "sessionExpiredHint": "24시간 세션이 만료되었습니다. 다시 연결하려면 템플릿을 사용하세요.",
       "templates": "템플릿",
@@ -292,8 +342,17 @@
       "notes": "메모",
       "deals": "딜",
       "noTags": "태그 없음",
+      "customFields": "사용자 정의 필드",
+      "noCustomFields": "입력된 필드 없음",
       "noDeals": "딜 없음",
-      "addNotePlaceholder": "메모 추가..."
+      "addNotePlaceholder": "메모 추가...",
+      "numberHidden": "전화번호 비공개",
+      "numberHiddenHint": "이 고객은 WhatsApp 사용자 이름을 사용하여 번호가 공유되지 않습니다. 여기에서 계속 답장할 수 있습니다.",
+      "askForNumber": "전화번호 요청",
+      "askingForNumber": "요청 중…",
+      "askedForNumber": "요청을 보냈습니다. 고객이 공유하면 번호가 여기에 저장됩니다.",
+      "askForNumberFailed": "전화번호를 요청하지 못했습니다",
+      "askForNumberText": "저희 팀이 연락드릴 수 있도록 전화번호를 공유해 주세요."
     },
     "aiBanner": {
       "pausedTitle": "이 대화에서 AI 어시스턴트가 일시 중지됨",
@@ -365,7 +424,8 @@
       "toastCampaignAllowed": "이 연락처의 캠페인이 허용되었습니다",
       "toastCampaignOptedOut": "연락처가 캠페인 수신을 거부했습니다",
       "toastBulkCampaignAllowed": "연락처 {count}개의 캠페인이 허용되었습니다",
-      "toastBulkCampaignOptedOut": "연락처 {count}개가 캠페인 수신 거부되었습니다"
+      "toastBulkCampaignOptedOut": "연락처 {count}개가 캠페인 수신 거부되었습니다",
+      "numberHidden": "번호 비공개"
     },
     "form": {
       "addTitle": "연락처 추가",
@@ -475,7 +535,8 @@
       "blocked": "꺼짐 — 이 메시지는 전송되지 않습니다",
       "blockedSince": "{date}부터 꺼짐 — 이 메시지는 전송되지 않습니다",
       "toastPermissionFailed": "메시지 수신 권한을 업데이트하지 못했습니다",
-      "toastPermissionSaved": "메시지 수신 권한이 업데이트되었습니다"
+      "toastPermissionSaved": "메시지 수신 권한이 업데이트되었습니다",
+      "numberHidden": "번호 비공개"
     },
     "importModal": {
       "title": "연락처 가져오기",

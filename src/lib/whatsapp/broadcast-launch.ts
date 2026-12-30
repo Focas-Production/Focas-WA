@@ -27,6 +27,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Contact } from '@/types';
 import { canReceiveCampaign } from '@/lib/contacts/campaign-consent';
 import { normalizePhone } from '@/lib/whatsapp/phone-utils';
+import { isBsuid } from '@/lib/whatsapp/recipient';
 import type { VariableMapping } from '@/lib/whatsapp/variable-resolution';
 import { selectAll, selectByChunks } from '@/lib/supabase/select-all';
 import {
@@ -245,9 +246,11 @@ export async function resolveAudience(
   // Campaign opt-out applies to every audience type, CSV included: a
   // number in an uploaded file that matches an opted-out contact is
   // still skipped.
-  // Instagram / Messenger-only contacts have no phone (migration 051)
+  // Instagram / Messenger-only contacts have no phone (migration 051) or BSUID
   // and can't receive a WhatsApp campaign — drop them before counting.
-  const reachable = contacts.filter((c) => normalizePhone(c.phone ?? '') !== '');
+  const reachable = contacts.filter(
+    (c) => normalizePhone(c.phone ?? '') !== '' || isBsuid(c.wa_user_id),
+  );
   const allowed = reachable.filter(canReceiveCampaign);
   const optedOut = reachable.length - allowed.length;
 

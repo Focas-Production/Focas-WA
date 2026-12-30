@@ -3,6 +3,7 @@
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/
  */
 import { MetaApiError } from '@/lib/whatsapp/meta-api'
+import { isBsuid, recipientField } from '@/lib/whatsapp/recipient'
 
 const META_API_BASE = 'https://graph.facebook.com/v21.0'
 /** Someone is waiting on the line, so fail fast. */
@@ -92,7 +93,7 @@ export async function connectCall(
     args.accessToken,
     {
       messaging_product: 'whatsapp',
-      to: args.to,
+      ...recipientField(args.to),
       action: 'connect',
       session: { sdp_type: 'offer', sdp: args.offerSdp },
       biz_opaque_callback_data: args.reference,
@@ -137,7 +138,7 @@ export async function getCallPermission(
     permission?: { status?: string; expiration_time?: number; expiration?: number }
     actions?: Array<{ action_name?: string; can_perform_action?: boolean }>
   }>(
-    `${args.phoneNumberId}/call_permissions?user_wa_id=${encodeURIComponent(args.to)}`,
+    `${args.phoneNumberId}/call_permissions?${isBsuid(args.to) ? 'recipient' : 'user_wa_id'}=${encodeURIComponent(args.to)}`,
     args.accessToken,
   )
   const raw = data?.permission?.status
@@ -165,7 +166,7 @@ export async function sendCallPermissionRequest(
     {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: args.to,
+      ...recipientField(args.to),
       type: 'interactive',
       interactive: {
         type: 'call_permission_request',
@@ -239,7 +240,7 @@ export async function sendPermissionTemplate(
     {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: args.to,
+      ...recipientField(args.to),
       type: 'template',
       template: {
         name: PERMISSION_TEMPLATE.name,

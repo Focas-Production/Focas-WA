@@ -9,7 +9,7 @@ import {
   type MetaCredentials,
 } from '@/lib/whatsapp/calling-api'
 import { decrypt } from '@/lib/whatsapp/encryption'
-import { isValidE164, sanitizePhoneForMeta } from '@/lib/whatsapp/phone-utils'
+import { isBsuid, recipientOf } from '@/lib/whatsapp/recipient'
 
 export class CallError extends Error {
   constructor(
@@ -26,8 +26,8 @@ export interface CallTarget {
   wabaId: string | null
   configOwnerId: string
   contact: { id: string; name: string | null }
-  /** Digits only, as Meta wants it. */
-  phone: string
+  /** Phone digits, or the BSUID of a customer who hides the number. */
+  recipient: string
 }
 
 /** Check that this account may call this contact, and load what's needed. */
@@ -44,7 +44,7 @@ export async function resolveCallTarget(
       .maybeSingle(),
     db
       .from('contacts')
-      .select('id, name, phone')
+      .select('*')
       .eq('id', contactId)
       .eq('account_id', accountId)
       .maybeSingle(),
@@ -53,8 +53,8 @@ export async function resolveCallTarget(
     throw new CallError(403, 'Calling is not enabled for this number')
   }
   if (!contact) throw new CallError(404, 'Contact not found')
-  const phone = sanitizePhoneForMeta(contact.phone ?? '')
-  if (!isValidE164(phone)) throw new CallError(400, 'This contact has no valid phone number')
+  const recipient = recipientOf(contact)
+  if (!recipient) throw new CallError(400, 'This contact has no valid phone number')
   return {
     credentials: {
       phoneNumberId: config.phone_number_id,
@@ -63,7 +63,7 @@ export async function resolveCallTarget(
     wabaId: config.waba_id ?? null,
     configOwnerId: config.user_id,
     contact: { id: contact.id, name: contact.name ?? null },
-    phone,
+    recipient,
   }
 }
 
@@ -90,7 +90,7 @@ export async function placeCall(
     contact_id: target.contact.id,
     wa_call_id: `${PENDING}${id}`,
     direction: 'outbound',
-    caller_phone: target.phone,
+    caller_phone: isBsuid(target.recipient) ? null : target.recipient,
     caller_name: target.contact.name,
     status: 'dialing',
     handled_by: args.userId,
@@ -106,7 +106,7 @@ export async function placeCall(
   try {
     waCallId = await connectCall({
       ...target.credentials,
-      to: target.phone,
+      to: target.recipient,
       offerSdp: args.sdp,
       reference: id,
     })

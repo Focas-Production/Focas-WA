@@ -43,7 +43,7 @@ it. Grant the minimum.
 
 | Scope                | Allows                                   |
 | -------------------- | ---------------------------------------- |
-| `messages:send`      | Send WhatsApp messages                   |
+| `messages:send`      | Send WhatsApp messages, start chatbots   |
 | `messages:read`      | Read messages and delivery status        |
 | `contacts:read`      | List and read contacts                   |
 | `contacts:write`     | Create and update contacts               |
@@ -121,6 +121,14 @@ Send a WhatsApp message to a phone number. Scope: `messages:send`. You
 pass an **E.164 number**, not an internal id — the endpoint
 finds-or-creates the contact + conversation, then sends.
 
+**Customers who hide their number.** With a WhatsApp username, a customer
+can write to you without showing their phone number. Meta then gives only a
+user id such as `IN.1199669462526114`. The `message.received` webhook has it
+in `user_id`, and `phone` is `""`. Pass that id as `to` here, in
+`/api/v1/typing` and in `/api/v1/chatbots/{id}/trigger`. Login code
+(authentication) templates need a phone number and return `phone_required`
+(400). Broadcasts take phone numbers only.
+
 ```bash
 curl -X POST https://your-crm.example.com/api/v1/messages \
   -H "Authorization: Bearer wacrm_live_xxx" \
@@ -189,6 +197,44 @@ semantics: soft failures return 200 with `{ "shown": false, "reason":
 | "meta_rejected" }` — fire-and-forget, never retry. Success is
 `{ "shown": true }`.
 
+### `GET /api/v1/chatbots`
+
+List the active chatbots, i.e. those you can start. Scope:
+`messages:send`. Returns `[{ "id", "name", "description" }]`.
+
+### `POST /api/v1/chatbots/{id}/trigger`
+
+Start a chatbot in a contact's WhatsApp chat. Scope: `messages:send`.
+The contact must have written to you in the last 24 hours.
+
+```bash
+curl -X POST https://your-crm.example.com/api/v1/chatbots/<chatbot-id>/trigger \
+  -H "Authorization: Bearer wacrm_live_xxx" \
+  -H "Content-Type: application/json" \
+  -d '{ "to": "+14155550123" }'
+```
+
+A contact is only ever in one chatbot. If one is already running you get
+`chatbot_running`; pass `"replace_running": true` to stop it and start
+this one instead.
+
+Response (201), once the chatbot has sent its first messages:
+
+```json
+{ "data": { "run_id": "…", "chatbot_id": "…", "contact_id": "…", "conversation_id": "…" } }
+```
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `chatbot_not_found` / `contact_not_found` / `conversation_not_found` | 404 | Nothing with this id or number in your account |
+| `chatbot_not_active` | 409 | Activate the chatbot first |
+| `session_expired` | 409 | No message from the contact in 24 hours; send a template instead |
+| `chatbot_running` | 409 | See `replace_running` above |
+| `chatbot_failed` | 502 | It started but stopped with an error, e.g. WhatsApp refused a message. Earlier messages may have been sent, so don't retry blindly |
+
+Note: a message sent through `POST /api/v1/messages` counts as a person
+stepping in and pauses the contact's running chatbot.
+
 ### `GET /api/v1/contacts`
 
 List contacts, newest first. Scope: `contacts:read`. Paginated (see
@@ -199,7 +245,7 @@ or phone), `?tag=<tagId>`, and `?allow_campaign=true|false`.
 {
   "data": [
     {
-      "id": "…", "phone": "+14155550123", "name": "Jane Doe",
+      "id": "…", "phone": "+14155550123", "user_id": null, "username": null, "name": "Jane Doe",
       "email": null, "company": "Acme", "avatar_url": null,
       "allow_campaign": true, "allow_api_templates": true,
       "allow_automation_templates": true,
@@ -398,7 +444,10 @@ delivery uuid you can dedupe on, and `data` varies by `event`:
 
 ```jsonc
 // message.received
-{ "conversation_id": "…", "contact_id": "…", "whatsapp_message_id": "wamid.…", "content_type": "text", "text": "Hi 👋" }
+{ "conversation_id": "…", "contact_id": "…", "whatsapp_message_id": "wamid.…", "content_type": "text", "text": "Hi 👋",
+  "phone": "917305504500", "user_id": "IN.1199669462526114", "username": "dinesh" }
+// phone is "" when the customer hides it and it was never known: reply to
+// user_id. user_id and username are null when WhatsApp did not send them.
 // order.received — a cart sent from a product catalog. Fires in addition
 // to message.received (whose text is a human-readable summary of the same
 // cart). item_price and total_amount are in currency UNITS (1.5 = ₹1.50),

@@ -20,7 +20,11 @@ export const CONTACT_SELECT = '*, contact_tags(tags(*))';
 
 export interface ApiContact {
   id: string;
+  /** '' when the customer hides it; use `user_id` then. */
   phone: string;
+  /** WhatsApp business-scoped user id (BSUID), when known. */
+  user_id: string | null;
+  username: string | null;
   name: string | null;
   email: string | null;
   company: string | null;
@@ -54,6 +58,8 @@ export function serializeContact(row: Record<string, unknown>): ApiContact {
   return {
     id: row.id as string,
     phone: row.phone as string,
+    user_id: (row.wa_user_id as string | null) ?? null,
+    username: (row.wa_username as string | null) ?? null,
     name: (row.name as string | null) ?? null,
     email: (row.email as string | null) ?? null,
     company: (row.company as string | null) ?? null,

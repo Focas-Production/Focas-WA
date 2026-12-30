@@ -26,7 +26,7 @@ const MAX_BODY = 1024
  * Is Meta's 24-hour service window open? A customer message opens it,
  * and so does a call: theirs (answered or not), or ours once answered.
  */
-async function isWindowOpen(
+export async function isWindowOpen(
   db: SupabaseClient,
   accountId: string,
   contactId: string,
@@ -74,7 +74,7 @@ export async function getCallPermissionState(
 ): Promise<CallPermissionState> {
   const target = await resolveCallTarget(db, args.accountId, args.contactId)
   try {
-    const permission = await getCallPermission({ ...target.credentials, to: target.phone })
+    const permission = await getCallPermission({ ...target.credentials, to: target.recipient })
     let requestVia: CallPermissionState['requestVia'] = 'message'
     if (!permission.canCall && !(await isWindowOpen(db, args.accountId, args.contactId))) {
       const template = target.wabaId
@@ -95,7 +95,7 @@ export async function requestCallPermission(
 ): Promise<void> {
   const { accountId, contactId, userId } = args
   const target = await resolveCallTarget(db, accountId, contactId)
-  const to = { ...target.credentials, to: target.phone }
+  const to = { ...target.credentials, to: target.recipient }
 
   let wamid: string
   let text: string
@@ -135,7 +135,7 @@ export async function requestCallPermission(
         reference,
         category: template.category,
         pricePaise: getMetaRatePaise(template.category),
-        description: `Template "${PERMISSION_TEMPLATE.name}" to ${target.phone}`,
+        description: `Template "${PERMISSION_TEMPLATE.name}" to ${target.recipient}`,
         templateName: PERMISSION_TEMPLATE.name,
         source: 'inbox',
         createdBy: userId,

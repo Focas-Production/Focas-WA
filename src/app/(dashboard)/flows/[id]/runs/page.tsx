@@ -15,7 +15,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { toast } from "sonner";
-import { format, formatDistanceToNow } from "date-fns";
+import { format, formatDistanceStrict } from "date-fns";
 
 import { useTranslations } from "next-intl";
 
@@ -229,9 +229,7 @@ function RunCard({
   const contactLabel =
     run.contact?.name?.trim() || run.contact?.phone || t("unknownContact");
   const duration = run.ended_at
-    ? formatDistanceToNow(new Date(run.ended_at), {
-        addSuffix: false,
-      })
+    ? formatDistanceStrict(new Date(run.ended_at), new Date(run.started_at))
     : null;
   return (
     <div className="rounded-lg border border-border bg-card">

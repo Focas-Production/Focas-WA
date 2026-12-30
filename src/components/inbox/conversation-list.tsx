@@ -3,11 +3,15 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
-  CONVERSATION_SELECT,
-  matchesContactFilters,
-  normalizeConversations,
-} from "@/lib/inbox/conversations";
+  CHAT_PAGE_SIZE,
+  fetchChatPage,
+  MAX_REFRESH,
+  visibleChats,
+  type ChatCursor,
+  type ChatFilters,
+} from "@/lib/inbox/chat-list";
 import { cn } from "@/lib/utils";
+import { contactName } from "@/lib/contacts/display";
 import type { Conversation, ConversationChannel, ConversationStatus, Tag } from "@/types";
 import { ChannelBadge, ChannelGlyph, CHANNEL_LABEL } from "./channel-icon";
 import { Search, ChevronDown, X } from "lucide-react";
@@ -27,7 +31,14 @@ interface ConversationListProps {
   activeConversationId: string | null;
   onSelect: (conversation: Conversation) => void;
   conversations: Conversation[];
-  onConversationsLoaded: (conversations: Conversation[]) => void;
+  /**
+   * A page arrived. `append` adds it below the loaded chats, otherwise it
+   * replaces them. `requestedAt` is when it was asked for (`Date.now()`).
+   */
+  onConversationsLoaded: (
+    conversations: Conversation[],
+    page: { append: boolean; requestedAt: number },
+  ) => void;
   /**
    * Increment to force the fetch effect below to refire. The parent
    * bumps this on realtime reconnect / tab visibility → visible so the
@@ -45,7 +56,10 @@ const STATUS_COLORS: Record<ConversationStatus, string> = {
 
 
 
-type InboxFilter = ConversationStatus | "all" | "unread";
+type InboxFilter = ChatFilters["status"];
+
+/** Wait for a pause in typing before searching. */
+const SEARCH_DELAY_MS = 300;
 
 export function ConversationList({
   activeConversationId,
@@ -66,7 +80,11 @@ export function ConversationList({
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<InboxFilter>("all");
-  const [loading, setLoading] = useState(true);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
   // Contact-based filters (issue #272). Tags use OR logic (a conversation
   // matches if its contact carries any selected tag), consistent with
   // Broadcast audience filtering. Company is an exact match on the field.
@@ -75,58 +93,98 @@ export function ConversationList({
   const [selectedCompany, setSelectedCompany] = useState<string | null>(null);
   const [channelFilter, setChannelFilter] = useState<ConversationChannel | "all">("all");
 
-  // Keep the latest callback in a ref so the fetch effect below can
-  // have a stable, empty-dep identity. Previously the fetch useCallback
-  // depended on `onConversationsLoaded`, which depends on the parent's
-  // `deepLinkConvId` — so every URL change (including one the parent
-  // triggered via router.replace after a click) caused a fresh
-  // conversations fetch. That extra refetch was the trigger for the
-  // deep-link auto-select running a second time and wiping the active
-  // thread's messages.
-  // Mutation lives in an effect (not render) per React 19's refs rule;
-  // the fetch runs once on mount so it's fine to read the slightly
-  // older value — the very next render updates the ref for any
-  // subsequent async completion.
+  const requested = useMemo<ChatFilters>(
+    () => ({
+      status: filter,
+      channel: channelFilter,
+      tagIds: selectedTagIds,
+      company: selectedCompany,
+      search: debouncedSearch,
+    }),
+    [filter, channelFilter, selectedTagIds, selectedCompany, debouncedSearch],
+  );
+  // The filters and position of what is loaded. `next` is null at the end.
+  const [loaded, setLoaded] = useState<{ filters: ChatFilters; next: ChatCursor | null } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retries, setRetries] = useState(0);
+  // Whether the list on screen is the answer to the filters on screen.
+  const settled = loaded?.filters === requested && search.trim() === debouncedSearch;
+
+  // Latest callback in a ref: it changes with the URL, which must not refetch.
+  // Mutation lives in an effect (not render) per React 19's refs rule.
   const onConversationsLoadedRef = useRef(onConversationsLoaded);
   useEffect(() => {
     onConversationsLoadedRef.current = onConversationsLoaded;
   });
 
+  // How much is loaded, and for which filters; a refresh loads as much again.
+  const windowRef = useRef<{ filters: ChatFilters; size: number } | null>(null);
+  // Changes whenever the first page is reloaded: a "next page" that was still
+  // on its way then no longer fits below it.
+  const generationRef = useRef(0);
+  const loadingMoreRef = useRef<ChatCursor | null>(null);
+
   useEffect(() => {
-    const supabase = createClient();
     let cancelled = false;
+    const requestedAt = Date.now();
+    const size = windowRef.current?.filters === requested ? windowRef.current.size : 0;
+    const limit = Math.min(MAX_REFRESH, Math.max(CHAT_PAGE_SIZE, size));
+    generationRef.current++;
 
-    (async () => {
-      const { data, error } = await supabase
-        .from("conversations")
-        .select(CONVERSATION_SELECT)
-        .order("last_message_at", { ascending: false });
-
-      if (cancelled) return;
-
-      if (error) {
-        // Supabase errors have non-enumerable properties — log fields explicitly
-        console.error("Failed to fetch conversations:", {
-          message: error.message,
-          details: error.details,
-          hint: error.hint,
-          code: error.code,
-        });
-        setLoading(false);
-        return;
-      }
-
-      onConversationsLoadedRef.current(normalizeConversations(data ?? []));
-      setLoading(false);
-    })();
+    fetchChatPage(createClient(), requested, { limit }).then(
+      ({ chats, next }) => {
+        if (cancelled) return;
+        generationRef.current++;
+        windowRef.current = { filters: requested, size: chats.length };
+        onConversationsLoadedRef.current(chats, { append: false, requestedAt });
+        setLoaded({ filters: requested, next });
+        setFailed(false);
+      },
+      (error: Error) => {
+        if (cancelled) return;
+        console.error("Failed to fetch conversations:", error.message);
+        setFailed(true);
+      },
+    );
 
     return () => {
       cancelled = true;
     };
-    // `resyncToken` is included so the parent can force a refetch when
-    // the realtime channel reconnects or the tab regains focus — catches
-    // up on any events sent while the WS was disconnected or throttled.
-  }, [resyncToken]);
+    // `resyncToken` lets the parent force a refetch when the realtime channel
+    // reconnects or the tab regains focus — catches up on any events sent
+    // while the WS was disconnected or throttled.
+  }, [requested, resyncToken, retries]);
+
+  const next = settled && !failed ? loaded.next : null;
+  const loadMore = useCallback(async () => {
+    if (!next || loadingMoreRef.current === next) return;
+    loadingMoreRef.current = next;
+    const generation = generationRef.current;
+    const requestedAt = Date.now();
+    try {
+      const page = await fetchChatPage(createClient(), requested, { after: next });
+      if (generation !== generationRef.current) return;
+      if (windowRef.current) windowRef.current.size += page.chats.length;
+      onConversationsLoadedRef.current(page.chats, { append: true, requestedAt });
+      setLoaded({ filters: requested, next: page.next });
+    } catch (error) {
+      if (generation !== generationRef.current) return;
+      console.error("Failed to fetch more conversations:", error);
+      setFailed(true);
+    }
+  }, [next, requested]);
+
+  // Load the next page when the end of the list comes into view. Runs again
+  // for each page, so a page that doesn't fill the screen is followed by more.
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!next || !endRef.current) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) void loadMore();
+    });
+    observer.observe(endRef.current);
+    return () => observer.disconnect();
+  }, [next, loadMore]);
 
   // Tag definitions for the filter picker — loaded once so labels/colours
   // stay stable regardless of which conversations happen to be loaded.
@@ -142,25 +200,39 @@ export function ConversationList({
     };
   }, []);
 
-  // Company options are derived from the loaded conversations — there's no
-  // separate companies table, and only companies with a live conversation
-  // are worth offering as an inbox filter.
-  const companies = useMemo(() => {
-    const set = new Set<string>();
-    for (const c of conversations) {
-      const co = c.contact?.company?.trim();
-      if (co) set.add(co);
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [conversations]);
-
-  // Channels present in the loaded conversations. The channel picker only
-  // shows once a second channel (Instagram / Messenger) is in play.
-  const channels = useMemo(() => {
-    const set = new Set<ConversationChannel>();
-    for (const c of conversations) set.add(c.channel ?? "whatsapp");
-    return (["whatsapp", "instagram", "messenger"] as const).filter((ch) => set.has(ch));
-  }, [conversations]);
+  // Options for the company and channel pickers, from all chats rather than
+  // the loaded ones. The channel picker only shows once a second channel
+  // (Instagram / Messenger) is in play.
+  const [companies, setCompanies] = useState<string[]>([]);
+  const [channels, setChannels] = useState<ConversationChannel[]>([]);
+  useEffect(() => {
+    const supabase = createClient();
+    let cancelled = false;
+    (async () => {
+      const has = async (channel: ConversationChannel) => {
+        const { data } = await supabase.from("conversations").select("id").eq("channel", channel).limit(1);
+        return data?.length ? [channel] : [];
+      };
+      const [{ data }, ...present] = await Promise.all([
+        supabase
+          .from("contacts")
+          .select("company, conversations!inner(id)")
+          .not("company", "is", null)
+          .neq("company", "")
+          .order("company"),
+        has("whatsapp"),
+        has("instagram"),
+        has("messenger"),
+      ]);
+      if (cancelled) return;
+      const names = new Set((data ?? []).map((c) => c.company as string).filter((c) => c.trim()));
+      setCompanies([...names].sort((a, b) => a.localeCompare(b)));
+      setChannels(present.flat());
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const tagsById = useMemo(() => {
     const m = new Map<string, Tag>();
@@ -168,44 +240,11 @@ export function ConversationList({
     return m;
   }, [tags]);
 
-  const filtered = useMemo(() => {
-    let result = conversations;
-
-    if (filter === "unread") {
-      result = result.filter((c) => c.unread_count > 0);
-    } else if (filter !== "all") {
-      result = result.filter((c) => c.status === filter);
-    }
-
-    if (channelFilter !== "all") {
-      result = result.filter((c) => (c.channel ?? "whatsapp") === channelFilter);
-    }
-
-    // Contact-based filters (tags via OR logic, exact company match).
-    if (selectedTagIds.length > 0 || selectedCompany !== null) {
-      result = result.filter((c) =>
-        matchesContactFilters(c, {
-          tagIds: selectedTagIds,
-          company: selectedCompany,
-        })
-      );
-    }
-
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      result = result.filter((c) => {
-        const name = c.contact?.name?.toLowerCase() ?? "";
-        const phone = c.contact?.phone?.toLowerCase() ?? "";
-        const handle = c.contact?.instagram_username?.toLowerCase() ?? "";
-        const lastMsg = c.last_message_text?.toLowerCase() ?? "";
-        return (
-          name.includes(q) || phone.includes(q) || handle.includes(q) || lastMsg.includes(q)
-        );
-      });
-    }
-
-    return result;
-  }, [conversations, filter, channelFilter, search, selectedTagIds, selectedCompany]);
+  // Loaded chats are filtered here at once, while the database looks further.
+  const filtered = useMemo(
+    () => visibleChats(conversations, { ...requested, search }, loaded?.next ?? null),
+    [conversations, requested, search, loaded],
+  );
 
   const toggleTag = useCallback((id: string) => {
     setSelectedTagIds((prev) =>
@@ -454,15 +493,6 @@ export function ConversationList({
           space — the list then overflows and gets clipped by the
           parent's overflow-hidden with no scrollbar (issue #229). */}
       <ScrollArea className="min-h-0 flex-1">
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="px-4 py-12 text-center">
-            <p className="text-sm text-muted-foreground">{t("noConversations")}</p>
-          </div>
-        ) : (
           <div className="flex flex-col">
             {filtered.map((conv) => (
               <ConversationItem
@@ -473,8 +503,32 @@ export function ConversationList({
                 t={t}
               />
             ))}
+            {failed ? (
+              <div className="px-4 py-6 text-center">
+                <p className="text-sm text-muted-foreground">{t("loadFailed")}</p>
+                <button
+                  onClick={() => {
+                    setFailed(false);
+                    setRetries((n) => n + 1);
+                  }}
+                  className="mt-1 text-sm font-medium text-primary hover:underline"
+                >
+                  {t("tryAgain")}
+                </button>
+              </div>
+            ) : !settled || next ? (
+              <div
+                ref={endRef}
+                role="status"
+                aria-label={t("loading")}
+                className={cn("flex items-center justify-center", filtered.length > 0 ? "py-4" : "py-12")}
+              >
+                <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              </div>
+            ) : filtered.length === 0 ? (
+              <p className="px-4 py-12 text-center text-sm text-muted-foreground">{t("noConversations")}</p>
+            ) : null}
           </div>
-        )}
       </ScrollArea>
     </div>
   );
@@ -495,9 +549,7 @@ function ConversationItem({
 }: ConversationItemProps) {
   const contact = conversation.contact;
   const displayName =
-    contact?.name ||
-    contact?.phone ||
-    (contact?.instagram_username ? `@${contact.instagram_username}` : "") ||
+    contactName(contact) ||
     t("unknown");
   const initials = displayName.charAt(0).toUpperCase();
 

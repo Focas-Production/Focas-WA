@@ -33,6 +33,7 @@
  */
 
 import { supabaseAdmin } from "./admin-client";
+import type { StartedBy } from "./chat-events";
 import { matchesKeywords } from "@/lib/automations/keyword-match";
 import type { AutomationStepType } from "@/types";
 import { ackInboundWithTyping } from "@/lib/whatsapp/typing-ack";
@@ -1061,6 +1062,7 @@ async function advanceFromNodeKey(
         contactId: run.contact_id!,
         conversationId: run.conversation_id!,
         vars: { ...run.vars, [CHAIN_VAR]: chained },
+        startedBy: { source: "chatbot", id: run.flow_id, name: (await loadFlow(db, run.flow_id))?.name },
       });
       if (!started.ok) {
         return failRun(
@@ -1289,7 +1291,9 @@ export async function dispatchInboundToFlows(
       inboundMessageId: input.message.meta_message_id,
     });
     const nodes = await loadAllNodes(db, flow.id);
-    return startNewRun(db, flow, input, nodes);
+    return startNewRun(db, flow, input, nodes, {}, {
+      source: flow.trigger_type === "keyword" ? "keyword" : "first_message",
+    });
   } catch (err) {
     console.error(
       "[flows] dispatchInboundToFlows threw:",
@@ -1312,7 +1316,9 @@ export async function startFlowForContact(args: {
   inboundMessageId?: string;
   /** Answers carried over from the chatbot that started this one. */
   vars?: Record<string, unknown>;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+  /** Who or what started it, for the log and the line in the chat. */
+  startedBy?: StartedBy;
+}): Promise<{ ok: true; runId: string } | { ok: false; error: string; busy?: boolean }> {
   const db = supabaseAdmin();
   const flow = await loadFlow(db, args.flowId);
   if (!flow || flow.account_id !== args.accountId) {
@@ -1338,12 +1344,13 @@ export async function startFlowForContact(args: {
     },
     nodes,
     args.vars,
+    args.startedBy,
   );
   if (result.outcome === "duplicate_inbound_ignored") {
-    return { ok: false, error: "the contact is already in a chatbot" };
+    return { ok: false, error: "the contact is already in a chatbot", busy: true };
   }
-  return result.consumed
-    ? { ok: true }
+  return result.consumed && result.flow_run_id
+    ? { ok: true, runId: result.flow_run_id }
     : { ok: false, error: "the chatbot could not be started" };
 }
 
@@ -1573,6 +1580,7 @@ async function startNewRun(
   input: DispatchInboundInput,
   nodes: Map<string, FlowNodeRow>,
   vars: Record<string, unknown> = {},
+  startedBy?: StartedBy,
 ): Promise<DispatchInboundResult> {
   // INSERT — partial unique index `idx_one_active_run_per_contact`
   // catches concurrent inserts with 23505. We catch and return as
@@ -1611,6 +1619,7 @@ async function startNewRun(
     flow_id: flow.id,
     trigger_type: flow.trigger_type,
     meta_message_id: input.message.meta_message_id,
+    ...(startedBy && { started_by: startedBy }),
   });
   // Bump the flow's execution counter — used by the builder UI to
   // surface "X runs since activation" on the flow card.

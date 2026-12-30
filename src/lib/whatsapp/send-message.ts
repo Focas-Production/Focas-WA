@@ -41,11 +41,15 @@ import {
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import {
-  sanitizePhoneForMeta,
-  isValidE164,
-  phoneVariants,
   isRecipientNotAllowedError,
 } from '@/lib/whatsapp/phone-utils';
+import {
+  AUTH_TEMPLATE_NEEDS_PHONE,
+  isBsuid,
+  needsPhoneNumber,
+  recipientAttempts,
+  recipientOf,
+} from '@/lib/whatsapp/recipient';
 import type { MessageTemplate } from '@/types';
 import { isMessageTemplate } from '@/lib/whatsapp/template-row-guard';
 import {
@@ -270,10 +274,14 @@ export async function sendMessageToConversation(
     return sendSocialInConversation(db, accountId, conversation.contact, params);
   }
 
-  if (!contact?.phone) {
+  // The phone number, or the BSUID of a customer who hides it.
+  const recipient = recipientOf(contact);
+  if (!recipient) {
     throw new SendMessageError(
       'bad_request',
-      'Contact phone number not found',
+      contact?.phone
+        ? 'Invalid phone number format'
+        : 'Contact phone number not found',
       400
     );
   }
@@ -287,15 +295,6 @@ export async function sendMessageToConversation(
     !canReceiveApiTemplate(contact)
   ) {
     throw new SendMessageError('contact_opted_out', API_TEMPLATES_BLOCKED_MESSAGE, 403);
-  }
-
-  const sanitizedPhone = sanitizePhoneForMeta(contact.phone);
-  if (!isValidE164(sanitizedPhone)) {
-    throw new SendMessageError(
-      'bad_request',
-      'Invalid phone number format',
-      400
-    );
   }
 
   // WhatsApp config, account-scoped.
@@ -378,6 +377,9 @@ export async function sendMessageToConversation(
       );
     }
     templateRow = data ?? null;
+    if (needsPhoneNumber(recipient, templateRow?.category)) {
+      throw new SendMessageError('phone_required', AUTH_TEMPLATE_NEEDS_PHONE, 400);
+    }
   }
 
   // Resolve + dry-run the template values BEFORE the wallet debit, so a
@@ -486,7 +488,7 @@ export async function sendMessageToConversation(
         reference: walletChargeRef,
         category,
         pricePaise,
-        description: `Template "${templateName}" to ${sanitizedPhone}`,
+        description: `Template "${templateName}" to ${recipient}`,
         templateName,
         source: chargeSource.source,
         sourceRef: chargeSource.sourceRef ?? null,
@@ -504,15 +506,15 @@ export async function sendMessageToConversation(
   // with "recipient not in allowed list"; persist a working variant
   // back to the contact so the next send goes straight through.
   let waMessageId = '';
-  let workingPhone = sanitizedPhone;
+  let workingRecipient = recipient;
   try {
-    const variants = phoneVariants(sanitizedPhone);
+    const variants = recipientAttempts(recipient);
     let lastError: unknown = null;
 
     for (const variant of variants) {
       try {
         waMessageId = await attempt(variant);
-        workingPhone = variant;
+        workingRecipient = variant;
         lastError = null;
         break;
       } catch (err) {
@@ -544,13 +546,13 @@ export async function sendMessageToConversation(
     await stampChargeReference(walletChargeRef, waMessageId);
   }
 
-  if (workingPhone !== sanitizedPhone) {
+  if (workingRecipient !== recipient) {
     console.log(
-      `[send-message] Auto-corrected contact phone: ${sanitizedPhone} → ${workingPhone}`
+      `[send-message] Auto-corrected contact phone: ${recipient} → ${workingRecipient}`
     );
     await db
       .from('contacts')
-      .update({ phone: workingPhone })
+      .update({ phone: workingRecipient })
       .eq('id', contact.id);
   }
 
@@ -622,7 +624,7 @@ export async function sendMessageToConversation(
       whatsapp_message_id: waMessageId,
       template_name: templateName,
       language: templateLanguage || 'en_US',
-      phone: workingPhone,
+      phone: isBsuid(workingRecipient) ? null : workingRecipient,
       sender_type: 'agent',
     });
   } else {
@@ -633,12 +635,12 @@ export async function sendMessageToConversation(
       whatsapp_message_id: waMessageId,
       content_type: messageType,
       text: storedText,
-      phone: workingPhone,
+      phone: isBsuid(workingRecipient) ? null : workingRecipient,
       sender_type: 'agent',
     });
   }
 
-  await pauseActiveFlowRuns(accountId, contact.id);
+  await pauseActiveFlowRuns(accountId, contact.id, chargeSource.source);
 
   return { messageId: messageRecord.id, whatsappMessageId: waMessageId };
 }
@@ -647,14 +649,18 @@ export async function sendMessageToConversation(
  * Pause any active Flow run for this contact — the agent stepping in
  * is the strongest "yield, human is here" signal. Best-effort.
  */
-async function pauseActiveFlowRuns(accountId: string, contactId: string) {
+async function pauseActiveFlowRuns(
+  accountId: string,
+  contactId: string,
+  source: WalletChargeSource['source']
+) {
   try {
     const { error: pauseErr } = await supabaseAdmin()
       .from('flow_runs')
       .update({
         status: 'paused_by_agent',
         ended_at: new Date().toISOString(),
-        end_reason: 'agent_replied',
+        end_reason: source === 'inbox' ? 'agent_replied' : 'api_message',
       })
       .eq('account_id', accountId)
       .eq('contact_id', contactId)
@@ -784,7 +790,7 @@ async function sendSocialInConversation(
     sender_type: 'agent',
   });
 
-  await pauseActiveFlowRuns(accountId, contact.id);
+  await pauseActiveFlowRuns(accountId, contact.id, params.chargeSource?.source ?? 'inbox');
 
   return { messageId: messageRecord.id, whatsappMessageId: socialMessageId };
 }

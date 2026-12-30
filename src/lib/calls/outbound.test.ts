@@ -32,7 +32,7 @@ vi.mock('@/lib/wallet/wallet', () => ({
   },
 }))
 vi.mock('@/lib/whatsapp/encryption', () => ({ decrypt: (s: string) => s }))
-vi.mock('@/lib/api/v1/contacts', () => ({ findOrCreateContact: vi.fn() }))
+vi.mock('@/lib/webhooks/deliver', () => ({ dispatchWebhookEvent: vi.fn() }))
 
 import { WalletError } from '@/lib/wallet/wallet'
 import { MetaApiError } from '@/lib/whatsapp/meta-api'

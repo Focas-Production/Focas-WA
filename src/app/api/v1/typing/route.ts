@@ -33,7 +33,8 @@
 
 import { requireApiKey } from '@/lib/auth/api-context';
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
-import { findExistingContact } from '@/lib/contacts/dedupe';
+import { findContactByRecipient } from '@/lib/contacts/whatsapp-identity';
+import { isBsuid } from '@/lib/whatsapp/recipient';
 import { sanitizePhoneForMeta, isValidE164 } from '@/lib/whatsapp/phone-utils';
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api';
 import { decrypt } from '@/lib/whatsapp/encryption';
@@ -82,18 +83,18 @@ export async function POST(request: Request) {
       }
       target = data;
     } else {
-      const sanitized = sanitizePhoneForMeta(to);
-      if (!isValidE164(sanitized)) {
+      const recipient = isBsuid(to) ? to : sanitizePhoneForMeta(to);
+      if (!isBsuid(recipient) && !isValidE164(recipient)) {
         return fail(
           'bad_request',
           "'to' must be a valid phone number in E.164 format (e.g. +14155550123)",
           400
         );
       }
-      const contact = await findExistingContact(
+      const contact = await findContactByRecipient(
         ctx.supabase,
         ctx.accountId,
-        sanitized
+        recipient
       );
       if (!contact) {
         return ok({ shown: false, reason: 'unknown_contact' });

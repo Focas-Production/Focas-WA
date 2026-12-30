@@ -6,7 +6,9 @@ import { useAuth } from "@/hooks/use-auth";
 import { usePresence } from "@/hooks/use-presence";
 import { PresenceDot } from "@/components/presence/presence-dot";
 import { presenceLabel } from "@/lib/presence";
+import { REPLY_WINDOW_MINUTES } from "@/lib/sequences/validate";
 import { cn } from "@/lib/utils";
+import { contactHandle, contactName, isOnWhatsApp } from "@/lib/contacts/display";
 import type {
   Conversation,
   Message,
@@ -22,15 +24,16 @@ import {
   ChevronDown,
   UserPlus,
   Check,
-  Clock,
+  Timer,
   ArrowLeft,
   RefreshCw,
   PanelRightOpen,
   PanelRightClose,
 } from "lucide-react";
-import { format, isToday, isYesterday, differenceInHours } from "date-fns";
+import { format, isToday, isYesterday } from "date-fns";
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,6 +43,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { CallButton } from "@/components/calls/call-button";
+import { useChatRuns } from "@/hooks/use-chat-runs";
+import { chatEvents, formatTimeLeft, mergeEvents } from "@/lib/flows/chat-events";
+import { ChatEventLine } from "./chat-event-line";
 import { MessageBubble } from "./message-bubble";
 import { MessageActions } from "./message-actions";
 import {
@@ -114,8 +120,8 @@ function formatDateSeparator(dateStr: string, t: ReturnType<typeof useTranslatio
   return format(date, "MMMM d, yyyy");
 }
 
-function groupMessagesByDate(messages: Message[]) {
-  const groups: { date: string; messages: Message[] }[] = [];
+function groupByDate<T extends { created_at: string }>(messages: T[]) {
+  const groups: { date: string; messages: T[] }[] = [];
   let currentDate = "";
 
   for (const msg of messages) {
@@ -130,6 +136,9 @@ function groupMessagesByDate(messages: Message[]) {
 
   return groups;
 }
+
+/** From here on the reply timer is red. */
+const CLOSING_SOON_MS = 5 * 3_600_000;
 
 /** Messages fetched per page when opening a thread / loading older. */
 const MESSAGE_PAGE_SIZE = 50;
@@ -170,6 +179,7 @@ export function MessageThread({
   const t = useTranslations("Inbox.messageThread");
   const tTimer = useTranslations("Inbox.sessionTimer");
   const tQuote = useTranslations("Inbox.replyQuote");
+  const tSidebar = useTranslations("Inbox.sidebar");
 
   const { user } = useAuth();
   const { getPresence, getRow, now } = usePresence();
@@ -244,7 +254,7 @@ export function MessageThread({
 
   // 24-hour session timer
   const sessionInfo = useMemo(() => {
-    if (!messages.length) return { expired: false, remaining: "" };
+    if (!messages.length) return { expired: false, remaining: "", lastCustomerAt: null };
 
     // Last customer message: newest of the loaded page (covers realtime
     // arrivals) and the DB lookup (covers messages outside the page).
@@ -257,23 +267,23 @@ export function MessageThread({
         .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0] ??
       null;
 
-    if (!lastCustomerAt) return { expired: true, remaining: "No customer messages" };
+    if (!lastCustomerAt) return { expired: true, remaining: tTimer("noCustomerMessages"), lastCustomerAt };
 
-    const hoursSince = differenceInHours(new Date(), new Date(lastCustomerAt));
-    const expired = hoursSince >= windowHours;
-
-    if (expired) {
-      return { expired: true, remaining: tTimer("expired") };
+    const left = Math.min(
+      windowHours * 3_600_000,
+      windowHours * 3_600_000 - (now - new Date(lastCustomerAt).getTime()),
+    );
+    if (left <= 0) {
+      return { expired: true, remaining: tTimer("expired"), lastCustomerAt };
     }
+    return { expired: false, remaining: formatTimeLeft(left), lastCustomerAt, closingSoon: left < CLOSING_SOON_MS };
+  }, [messages, lastCustomerAtFromDb, tTimer, windowHours, now]);
 
-    const hoursLeft = windowHours - hoursSince;
-    const remaining =
-      hoursLeft >= 1
-        ? tTimer("xhRemaining", { hours: Math.floor(hoursLeft) })
-        : tTimer("xmRemaining", { minutes: Math.floor(hoursLeft * 60) });
-
-    return { expired, remaining };
-  }, [messages, lastCustomerAtFromDb, tTimer, windowHours]);
+  // Chatbots only get the 24 hours, also where a person has 7 days. `now`
+  // ticks, so the button goes away in a chat that is left open.
+  const canTriggerChatbot =
+    !!sessionInfo.lastCustomerAt &&
+    now - new Date(sessionInfo.lastCustomerAt).getTime() < REPLY_WINDOW_MINUTES * 60_000;
 
   // Store latest callback in a ref so fetchMessages doesn't need to
   // depend on `onMessagesLoaded` — otherwise parent re-renders cause
@@ -288,6 +298,7 @@ export function MessageThread({
   });
 
   const conversationId = conversation?.id;
+  const chatRuns = useChatRuns(conversationId, resyncToken);
   const hasUnread = (conversation?.unread_count ?? 0) > 0;
 
   // Fetch messages whenever the selected conversation changes. Kept
@@ -493,6 +504,13 @@ export function MessageThread({
         prevHeight !== null ? el.scrollHeight - prevHeight : el.scrollHeight;
     }
   }, [messages]);
+
+  // A chatbot line added below the last message must not end up out of
+  // sight, but someone reading further up stays where they are.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 150) el.scrollTop = el.scrollHeight;
+  }, [chatRuns]);
 
   const loadOlderMessages = useCallback(async () => {
     const oldest = messages.find((m) => !m.id.startsWith("temp-"));
@@ -806,9 +824,7 @@ export function MessageThread({
   }, [reactions]);
 
   const contactDisplayName =
-    contact?.name ||
-    contact?.phone ||
-    (contact?.instagram_username ? `@${contact.instagram_username}` : "Customer");
+    contactName(contact) || "Customer";
 
   // Author label for a quoted message: "You" when we sent the parent,
   // contact name when the customer sent it.
@@ -937,15 +953,15 @@ export function MessageThread({
   }
 
   const displayName =
-    contact.name ||
-    contact.phone ||
-    (contact.instagram_username ? `@${contact.instagram_username}` : CHANNEL_LABEL[channel]);
+    contactName(contact) || CHANNEL_LABEL[channel];
   const subtitle = isSocial
     ? [CHANNEL_LABEL[channel], contact.instagram_username ? `@${contact.instagram_username}` : null]
         .filter(Boolean)
         .join(" · ")
-    : contact.phone;
-  const messageGroups = groupMessagesByDate(messages);
+    : contactHandle(contact) || tSidebar("numberHidden");
+  const messageGroups = groupByDate(
+    mergeEvents(messages, chatEvents(chatRuns, hasOlder ? (messages[0]?.created_at ?? null) : null)),
+  );
   const currentStatus = STATUS_OPTIONS.find(
     (s) => s.value === conversation.status
   );
@@ -993,22 +1009,31 @@ export function MessageThread({
           </div>
           {/* Session timer badge — hidden on the narrowest phones so
               the name + back arrow keep their room. */}
-          <Badge
-            variant="outline"
-            className={cn(
-              "ml-1 hidden gap-1 border-border text-[10px] sm:inline-flex sm:ml-2",
-              sessionInfo.expired ? "text-red-400" : "text-primary"
-            )}
-          >
-            <Clock className="h-3 w-3" />
-            {sessionInfo.remaining}
-          </Badge>
+          {sessionInfo.remaining && (
+            <Tooltip>
+              <TooltipTrigger
+                render={<Badge variant="outline" tabIndex={0} />}
+                className={cn(
+                  "ml-1 hidden gap-1 border-border text-[11px] tabular-nums sm:inline-flex sm:ml-2",
+                  sessionInfo.expired || sessionInfo.closingSoon ? "text-red-400" : "text-primary"
+                )}
+              >
+                <Timer className="h-3 w-3" />
+                {sessionInfo.remaining}
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {sessionInfo.expired
+                  ? tTimer(isSocial ? "closedHintSocial" : "closedHint")
+                  : tTimer(isSocial ? "openHintSocial" : "openHint", { time: sessionInfo.remaining })}
+              </TooltipContent>
+            </Tooltip>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
           {/* WhatsApp call — renders nothing unless calling is on for this
               account, so coexistence numbers never see it. */}
-          {!isSocial && contact?.phone && (
+          {!isSocial && isOnWhatsApp(contact) && (
             <CallButton contact={{ id: contact.id, name: displayName }} />
           )}
 
@@ -1193,6 +1218,7 @@ export function MessageThread({
                 {/* Messages */}
                 <div className="space-y-2">
                   {group.messages.map((msg) => {
+                    if ("kind" in msg) return <ChatEventLine key={msg.id} event={msg} />;
                     const parent = msg.reply_to_message_id
                       ? messagesById.get(msg.reply_to_message_id)
                       : null;
@@ -1264,6 +1290,7 @@ export function MessageThread({
         conversationId={conversation.id}
         channel={channel}
         sessionExpired={sessionInfo.expired}
+        canTriggerChatbot={canTriggerChatbot}
         onSend={handleSend}
         onSendMedia={handleSendMedia}
         onSendInteractive={handleSendInteractive}

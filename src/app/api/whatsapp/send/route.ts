@@ -1,3 +1,4 @@
+import { recipientOf } from '@/lib/whatsapp/recipient'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -133,7 +134,7 @@ export async function POST(request: Request) {
       // caller can't open a conversation against someone else's contact.
       const { data: contactRow, error: contactErr } = await supabase
         .from('contacts')
-        .select('id, phone')
+        .select('*')
         .eq('id', contact_id)
         .eq('account_id', accountId)
         .maybeSingle()
@@ -150,7 +151,7 @@ export async function POST(request: Request) {
         accountId,
         user.id,
         contact_id,
-        Boolean(contactRow.phone)
+        recipientOf(contactRow) !== null
       )
       if (!resolved) {
         return NextResponse.json(
@@ -225,7 +226,7 @@ async function findOrCreateConversation(
   accountId: string,
   userId: string,
   contactId: string,
-  hasPhone: boolean,
+  onWhatsApp: boolean,
 ): Promise<string | null> {
   const { data: existing } = await supabase
     .from('conversations')
@@ -237,9 +238,9 @@ async function findOrCreateConversation(
 
   if (existing) return existing.id
 
-  // Instagram / Messenger-only contact (no phone): reply on their most
+  // Instagram / Messenger-only contact (no phone or BSUID): reply on their most
   // recent social thread — a WhatsApp thread could never be delivered.
-  if (!hasPhone) {
+  if (!onWhatsApp) {
     const { data: social } = await supabase
       .from('conversations')
       .select('id')

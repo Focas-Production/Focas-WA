@@ -1,16 +1,20 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { findOrCreateContact } from '@/lib/api/v1/contacts'
 import { isUniqueViolation } from '@/lib/contacts/dedupe'
+import { findWhatsAppContact, resolveWhatsAppContact } from '@/lib/contacts/whatsapp-identity'
 import { isCallingOn, type CallingFlags } from '@/lib/calls/eligibility'
 import { isLive, RING_TIMEOUT_MS, type CallStatus } from '@/lib/calls/types'
 import { sendCallAction } from '@/lib/whatsapp/calling-api'
 import { decrypt } from '@/lib/whatsapp/encryption'
+import { isBsuid } from '@/lib/whatsapp/recipient'
+import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 
 interface CallEvent {
   id: string
   /** Absent when the caller hides their number behind a username. */
   from?: string
+  /** Business-scoped user id (BSUID) of the caller. */
+  from_user_id?: string
   event?: string
   direction?: string
   timestamp?: string
@@ -36,9 +40,20 @@ interface CallStatusEvent {
 
 export interface CallsWebhookValue {
   metadata?: { phone_number_id?: string }
-  contacts?: Array<{ profile?: { name?: string }; wa_id?: string }>
+  contacts?: Array<{
+    profile?: { name?: string; username?: string }
+    wa_id?: string
+    user_id?: string
+  }>
   calls?: CallEvent[]
   statuses?: CallStatusEvent[]
+}
+
+/** Who is calling, besides the number in the call itself. */
+interface Caller {
+  name: string | null
+  userId: string | null
+  username: string | null
 }
 
 interface ConfigRow extends CallingFlags {
@@ -88,11 +103,17 @@ export async function handleCallsWebhook(
       else if (call.event === 'terminate') await onOutboundTerminate(db, row, call)
       continue
     }
-    const name =
-      (value.contacts?.find((c) => c.wa_id === call.from) ?? value.contacts?.[0])?.profile
-        ?.name ?? null
-    if (call.event === 'connect') await onConnect(db, row, call, name)
-    else if (call.event === 'terminate') await onTerminate(db, row, call, name)
+    const contact =
+      value.contacts?.find((c) =>
+        call.from ? c.wa_id === call.from : c.user_id === call.from_user_id,
+      ) ?? value.contacts?.[0]
+    const caller: Caller = {
+      name: contact?.profile?.name ?? null,
+      userId: call.from_user_id ?? contact?.user_id ?? null,
+      username: contact?.profile?.username ?? null,
+    }
+    if (call.event === 'connect') await onConnect(db, row, call, caller)
+    else if (call.event === 'terminate') await onTerminate(db, row, call, caller)
   }
 }
 
@@ -100,15 +121,30 @@ async function resolveContactId(
   db: SupabaseClient,
   config: ConfigRow,
   call: CallEvent,
-  name: string | null,
+  caller: Caller,
 ): Promise<string | null> {
-  if (!call.from) return null
+  if (!call.from && !isBsuid(caller.userId)) return null
   try {
-    const { id } = await findOrCreateContact(db, config.account_id, config.user_id, {
-      phone: call.from,
-      name,
+    const identity = { phone: call.from, userId: caller.userId, username: caller.username }
+    const known = await findWhatsAppContact(db, { accountId: config.account_id, identity })
+    if (known) return known.id
+    const outcome = await resolveWhatsAppContact(db, {
+      accountId: config.account_id,
+      ownerUserId: config.user_id,
+      identity,
+      name: caller.name,
     })
-    return id
+    if (!outcome) return null
+    if (outcome.wasCreated) {
+      await dispatchWebhookEvent(db, config.account_id, 'contact.created', {
+        contact_id: outcome.contact.id,
+        phone: outcome.contact.phone,
+        name: outcome.contact.name,
+        user_id: outcome.contact.wa_user_id ?? null,
+        source: 'inbound',
+      })
+    }
+    return outcome.contact.id
   } catch (err) {
     // The call matters more than the contact link.
     console.error('[calls] contact lookup failed:', err)
@@ -120,7 +156,7 @@ async function onConnect(
   db: SupabaseClient,
   config: ConfigRow,
   call: CallEvent,
-  name: string | null,
+  caller: Caller,
 ) {
   if (!isCallingOn(config)) return
   const offer = call.session?.sdp
@@ -129,7 +165,7 @@ async function onConnect(
   const startedAt = toIso(call.timestamp) ?? new Date().toISOString()
   const stale = Date.now() - new Date(startedAt).getTime() >= RING_TIMEOUT_MS
   const id = crypto.randomUUID()
-  const contactId = await resolveContactId(db, config, call, name)
+  const contactId = await resolveContactId(db, config, call, caller)
 
   if (!stale) {
     const { error } = await db
@@ -148,7 +184,7 @@ async function onConnect(
     wa_call_id: call.id,
     direction: 'inbound',
     caller_phone: call.from ?? null,
-    caller_name: name,
+    caller_name: caller.name,
     status: stale ? 'missed' : 'ringing',
     started_at: startedAt,
   })
@@ -199,7 +235,7 @@ async function onTerminate(
   db: SupabaseClient,
   config: ConfigRow,
   call: CallEvent,
-  name: string | null,
+  caller: Caller,
 ) {
   const details = endDetails(call)
 
@@ -208,11 +244,11 @@ async function onTerminate(
     if (!isCallingOn(config)) return
     const { error } = await db.from('whatsapp_calls').insert({
       account_id: config.account_id,
-      contact_id: await resolveContactId(db, config, call, name),
+      contact_id: await resolveContactId(db, config, call, caller),
       wa_call_id: call.id,
       direction: 'inbound',
       caller_phone: call.from ?? null,
-      caller_name: name,
+      caller_name: caller.name,
       status: finalStatus(call, null),
       started_at: toIso(call.start_time) ?? details.ended_at,
       ...details,

@@ -540,6 +540,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         contactId: args.contactId,
         conversationId,
         inboundMessageId: args.context.inbound_message_id,
+        startedBy: { source: 'rule', id: args.automation.id, name: args.automation.name },
       })
       if (!started.ok) throw new Error(started.error)
       args.outcome.replied = true

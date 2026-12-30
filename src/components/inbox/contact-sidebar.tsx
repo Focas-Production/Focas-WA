@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ import {
   Tag as TagIcon,
   DollarSign,
   StickyNote,
+  ListChecks,
   Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,12 +23,16 @@ import { format } from "date-fns";
 import { useTranslations } from "next-intl";
 import { ContactCalls } from "@/components/calls/contact-calls";
 import { ChannelGlyph } from "./channel-icon";
+import { HiddenNumber } from "./hidden-number";
+import { contactName } from "@/lib/contacts/display";
 
 interface ContactSidebarProps {
   contact: Contact | null;
+  /** Changes with every new message: a chatbot may just have saved a field. */
+  refreshKey?: string;
 }
 
-export function ContactSidebar({ contact }: ContactSidebarProps) {
+export function ContactSidebar({ contact, refreshKey }: ContactSidebarProps) {
   const tSidebar = useTranslations("Inbox.sidebar");
   const tThread = useTranslations("Inbox.messageThread");
 
@@ -36,6 +41,10 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
   const [deals, setDeals] = useState<Deal[]>([]);
   const [notes, setNotes] = useState<ContactNote[]>([]);
   const [tags, setTags] = useState<(Tag & { contact_tag_id: string })[]>([]);
+  const [fields, setFields] = useState<{
+    contactId: string;
+    rows: { id: string; name: string; value: string }[];
+  } | null>(null);
   const [newNote, setNewNote] = useState("");
   const [addingNote, setAddingNote] = useState(false);
 
@@ -81,6 +90,38 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchContactData();
   }, [fetchContactData]);
+
+  const contactId = contact?.id;
+  const loadedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!contactId) return;
+    let stale = false;
+    const load = async () => {
+      const { data } = await createClient()
+        .from("contact_custom_values")
+        .select("id, value, custom_fields(field_name)")
+        .eq("contact_id", contactId);
+      if (stale || !data) return;
+      const rows = data
+        .map((v: Record<string, unknown>) => ({
+          id: v.id as string,
+          name: (v.custom_fields as { field_name: string } | null)?.field_name ?? "",
+          value: ((v.value as string | null) ?? "").trim(),
+        }))
+        .filter((r) => r.name && r.value)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      loadedFor.current = contactId;
+      setFields({ contactId, rows });
+    };
+    // After a message, give the chatbot a moment to save the answer.
+    const timer = setTimeout(load, loadedFor.current === contactId ? 1500 : 0);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [contactId, refreshKey]);
+  // Never show the previous contact's answers while loading.
+  const customFields = fields && fields.contactId === contactId ? fields.rows : [];
 
   const handleCopyPhone = useCallback(async () => {
     if (!contact?.phone) return;
@@ -130,9 +171,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
   }
 
   const displayName =
-    contact.name ||
-    contact.phone ||
-    (contact.instagram_username ? `@${contact.instagram_username}` : "?");
+    contactName(contact) || "?";
   const initials = displayName.charAt(0).toUpperCase();
 
   return (
@@ -175,6 +214,10 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
                   <Copy className="h-3 w-3 text-muted-foreground" />
                 )}
               </button>
+            )}
+
+            {!contact.phone && contact.wa_user_id && (
+              <HiddenNumber contact={contact} />
             )}
 
             {contact.instagram_username && (
@@ -231,6 +274,29 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
                 ))
               )}
             </div>
+          </div>
+
+          {/* Divider */}
+          <div className="my-4 border-t border-border" />
+
+          {/* Custom fields */}
+          <div>
+            <div className="flex items-center gap-2 px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              <ListChecks className="h-3 w-3" />
+              {tSidebar("customFields")}
+            </div>
+            {customFields.length === 0 ? (
+              <p className="mt-2 px-1 text-xs text-muted-foreground">{tSidebar("noCustomFields")}</p>
+            ) : (
+              <dl className="mt-2 space-y-2 px-1">
+                {customFields.map((f) => (
+                  <div key={f.id}>
+                    <dt className="text-xs text-muted-foreground">{f.name}</dt>
+                    <dd className="whitespace-pre-wrap break-words text-sm text-foreground">{f.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
           </div>
 
           {/* Divider */}

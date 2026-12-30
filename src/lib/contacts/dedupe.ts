@@ -46,7 +46,8 @@ export async function findExistingContact(
     .from("contacts")
     .select("*")
     .eq("account_id", accountId)
-    .like("phone", `%${suffix}`);
+    // The digits-only column (migration 022): `phone` may hold spaces or dashes.
+    .like("phone_normalized", `%${suffix}`);
 
   if (error || !data) return null;
 

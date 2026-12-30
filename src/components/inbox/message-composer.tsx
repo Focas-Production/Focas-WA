@@ -22,6 +22,7 @@ import {
   Plus,
   MessageSquareDashed,
   Zap,
+  Bot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -55,6 +56,7 @@ import {
 import { validateInteractivePayload } from "@/lib/whatsapp/interactive";
 import type { ConversationChannel, InteractiveMessagePayload, QuickReply } from "@/types";
 import { QuickReplyPicker } from "./quick-reply-picker";
+import { ChatbotPicker } from "./chatbot-picker";
 
 /** Media content types an agent can send from the composer. */
 export type ComposerMediaKind = "image" | "video" | "document" | "audio";
@@ -114,6 +116,8 @@ interface MessageComposerProps {
   /** Instagram / Messenger threads have no templates to fall back on. */
   channel?: ConversationChannel;
   sessionExpired: boolean;
+  /** The customer wrote in the last 24 hours, so a chatbot may be started. */
+  canTriggerChatbot: boolean;
   onSend: (text: string, replyToId?: string) => void;
   onSendMedia: (payload: SendMediaPayload) => void;
   onSendInteractive: (payload: InteractiveMessagePayload, replyToId?: string) => void;
@@ -137,6 +141,7 @@ export function MessageComposer({
   conversationId,
   channel = "whatsapp",
   sessionExpired,
+  canTriggerChatbot,
   onSend,
   onSendMedia,
   onSendInteractive,
@@ -157,6 +162,7 @@ export function MessageComposer({
     useState<InteractiveMessagePayload>(blankButtonsPayload);
   const [savingQuickReply, setSavingQuickReply] = useState(false);
   const [quickReplyOpen, setQuickReplyOpen] = useState(false);
+  const [chatbotOpen, setChatbotOpen] = useState(false);
 
   // Media attachment state. `draft` holds an uploaded-but-not-yet-sent
   // attachment; `busy` covers the upload/transcode window.
@@ -730,8 +736,28 @@ export function MessageComposer({
                 <Zap className="mr-2 h-4 w-4" />
                 {t("quickReplies")}
               </DropdownMenuItem>
+              {canTriggerChatbot && (
+                <DropdownMenuItem className="sm:hidden" onClick={() => setChatbotOpen(true)}>
+                  <Bot className="mr-2 h-4 w-4" />
+                  {t("triggerChatbot")}
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
+
+          {canTriggerChatbot && !readOnly && (
+            <Button
+              variant="ghost"
+              size="sm"
+              title={t("triggerChatbot")}
+              aria-label={t("triggerChatbot")}
+              // Phones have no room for another icon: there it is in the + menu.
+              className="hidden h-9 w-9 shrink-0 p-0 text-muted-foreground hover:text-foreground sm:inline-flex"
+              onClick={() => setChatbotOpen(true)}
+            >
+              <Bot className="h-4 w-4" />
+            </Button>
+          )}
 
           {/* Templates are WhatsApp-only. */}
           {channel === "whatsapp" && (
@@ -812,6 +838,8 @@ export function MessageComposer({
           {t("draftHint")}
         </p>
       )}
+
+      <ChatbotPicker conversationId={conversationId} open={chatbotOpen} onOpenChange={setChatbotOpen} />
 
       {/* Interactive-message builder dialog. */}
       <Dialog open={interactiveOpen} onOpenChange={setInteractiveOpen}>

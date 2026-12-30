@@ -427,6 +427,7 @@ export async function getSubscribedApps(
 export interface SendTextMessageArgs {
   phoneNumberId: string
   accessToken: string
+  /** Phone digits or BSUID (see recipient.ts). */
   to: string
   text: string
   /** Meta's message_id of the message being replied to. Adds a `context` field
@@ -446,7 +447,7 @@ export async function sendTextMessage(
   const body: Record<string, unknown> = {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to,
+    ...recipientField(to),
     type: 'text',
     text: { body: text },
   }
@@ -520,6 +521,7 @@ export type MediaKind = 'image' | 'video' | 'document' | 'audio'
 export interface SendMediaMessageArgs {
   phoneNumberId: string
   accessToken: string
+  /** Phone digits or BSUID (see recipient.ts). */
   to: string
   /** Stickers are .webp and take no caption. */
   kind: MediaKind | 'sticker'
@@ -561,7 +563,7 @@ export async function sendMediaMessage(
   const body: Record<string, unknown> = {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to,
+    ...recipientField(to),
     type: kind,
     [kind]: media,
   }
@@ -582,6 +584,7 @@ export async function sendMediaMessage(
   return { messageId: data.messages[0].id }
 }
 
+import { recipientField } from './recipient'
 import type { MessageTemplate } from '@/types'
 import {
   buildSendComponents,
@@ -591,6 +594,7 @@ import {
 export interface SendTemplateMessageArgs {
   phoneNumberId: string
   accessToken: string
+  /** Phone digits or BSUID (see recipient.ts). */
   to: string
   templateName: string
   language?: string
@@ -678,7 +682,7 @@ export async function sendTemplateMessage(
   const body: Record<string, unknown> = {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to,
+    ...recipientField(to),
     type: 'template',
     template: templatePayload,
   }
@@ -1027,6 +1031,7 @@ export async function deleteMessageTemplateForRow(
 export interface SendReactionMessageArgs {
   phoneNumberId: string
   accessToken: string
+  /** Phone digits or BSUID (see recipient.ts). */
   to: string
   /** Meta's message_id of the message being reacted to. */
   targetMessageId: string
@@ -1052,7 +1057,7 @@ export async function sendReactionMessage(
     body: JSON.stringify({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to,
+      ...recipientField(to),
       type: 'reaction',
       reaction: { message_id: targetMessageId, emoji },
     }),
@@ -1103,6 +1108,7 @@ export interface InteractiveButton {
 export interface SendInteractiveButtonsArgs {
   phoneNumberId: string
   accessToken: string
+  /** Phone digits or BSUID (see recipient.ts). */
   to: string
   /** The body text — what the customer reads above the buttons. */
   bodyText: string
@@ -1172,7 +1178,7 @@ export async function sendInteractiveButtons(
   const body: Record<string, unknown> = {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to,
+    ...recipientField(to),
     type: 'interactive',
     interactive,
   }
@@ -1197,6 +1203,7 @@ export async function sendInteractiveButtons(
 export interface SendCtaUrlArgs {
   phoneNumberId: string
   accessToken: string
+  /** Phone digits or BSUID (see recipient.ts). */
   to: string
   bodyText: string
   footerText?: string
@@ -1227,7 +1234,7 @@ export async function sendInteractiveCtaUrl(args: SendCtaUrlArgs): Promise<MetaS
     body: JSON.stringify({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: args.to,
+      ...recipientField(args.to),
       type: 'interactive',
       interactive: {
         type: 'cta_url',
@@ -1251,6 +1258,7 @@ export async function sendInteractiveCtaUrl(args: SendCtaUrlArgs): Promise<MetaS
 export async function sendInteractiveObject(args: {
   phoneNumberId: string
   accessToken: string
+  /** Phone digits or BSUID (see recipient.ts). */
   to: string
   interactive: Record<string, unknown>
 }): Promise<MetaSendResult> {
@@ -1263,7 +1271,7 @@ export async function sendInteractiveObject(args: {
     body: JSON.stringify({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: args.to,
+      ...recipientField(args.to),
       type: 'interactive',
       interactive: args.interactive,
     }),
@@ -1293,6 +1301,7 @@ export interface InteractiveListSection {
 export interface SendInteractiveListArgs {
   phoneNumberId: string
   accessToken: string
+  /** Phone digits or BSUID (see recipient.ts). */
   to: string
   bodyText: string
   /** Label of the tap-to-expand button on the message bubble. */
@@ -1385,7 +1394,7 @@ export async function sendInteractiveList(
   const body: Record<string, unknown> = {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to,
+    ...recipientField(to),
     type: 'interactive',
     interactive,
   }

@@ -118,6 +118,11 @@ export interface Contact {
   allow_api_templates?: boolean;
   /** Templates sent by automation rules (migration 048). TRUE by default. */
   allow_automation_templates?: boolean;
+  /** WhatsApp business-scoped user id (BSUID, migration 068). The only way to
+   *  reach a customer who hides their number; `phone` is then ''. */
+  wa_user_id?: string | null;
+  /** WhatsApp username, without the @ (migration 068). */
+  wa_username?: string | null;
   /** Page-scoped Messenger id (migration 051). */
   messenger_psid?: string | null;
   /** Instagram-scoped user id (migration 051). */

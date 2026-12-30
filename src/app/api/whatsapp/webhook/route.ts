@@ -2,9 +2,16 @@ import { NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
-import { normalizePhone } from '@/lib/whatsapp/phone-utils'
+import { isValidE164, normalizePhone } from '@/lib/whatsapp/phone-utils'
+import { isBsuid } from '@/lib/whatsapp/recipient'
 import { findMessageIdByWamid } from '@/lib/whatsapp/wamid'
-import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe'
+import { isUniqueViolation } from '@/lib/contacts/dedupe'
+import {
+  applyNumberChange,
+  findWhatsAppContact,
+  rememberUserId,
+  resolveWhatsAppContact,
+} from '@/lib/contacts/whatsapp-identity'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { stopSequencesOnReply } from '@/lib/sequences/engine'
@@ -48,7 +55,10 @@ function supabaseAdmin() {
 
 interface WhatsAppMessage {
   id: string
-  from: string
+  /** Missing when the customer hides their number behind a username. */
+  from?: string
+  /** Business-scoped user id (BSUID): the customer, number shown or not. */
+  from_user_id?: string
   timestamp: string
   type: string
   text?: { body: string }
@@ -104,6 +114,21 @@ interface WhatsAppMessage {
       currency?: string
     }>
   }
+  /** The customer changed their number, and with it their BSUID. */
+  system?: {
+    type?: string
+    body?: string
+    /** The new number; missing when they hide it. */
+    wa_id?: string
+    user_id?: string
+    previous_user_id?: string
+  }
+  /** Contact cards, or the customer's own number after we asked for it. */
+  contacts?: Array<{
+    origin?: string
+    name?: { formatted_name?: string }
+    phones?: Array<{ phone?: string; wa_id?: string }>
+  }>
   /** The ad behind a chat that started from "click to WhatsApp". */
   referral?: Record<string, unknown>
   /** Present when the customer swipe-replies to one of our messages. */
@@ -121,6 +146,13 @@ interface MessageEdit {
   }
 }
 
+interface WebhookContact {
+  profile?: { name?: string; username?: string }
+  wa_id?: string
+  /** Business-scoped user id (BSUID). */
+  user_id?: string
+}
+
 interface WhatsAppWebhookEntry {
   id: string
   changes: Array<{
@@ -130,16 +162,15 @@ interface WhatsAppWebhookEntry {
         display_phone_number: string
         phone_number_id: string
       }
-      contacts?: Array<{
-        profile: { name: string }
-        wa_id: string
-      }>
+      contacts?: WebhookContact[]
       messages?: WhatsAppMessage[]
       statuses?: Array<{
         id: string
         status: string
         timestamp: string
-        recipient_id: string
+        /** Missing when the message went to a BSUID and the number is hidden. */
+        recipient_id?: string
+        recipient_user_id?: string
         /** Present on `failed` statuses — Meta's reason for the failure. */
         errors?: Array<{
           code?: number
@@ -340,6 +371,7 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
         for (const status of value.statuses) {
           await handleStatusUpdate(status, value.metadata?.phone_number_id)
         }
+        await rememberRecipients(value.statuses, value.metadata?.phone_number_id)
       }
 
       // Handle incoming messages. `contacts` is checked per message
@@ -399,7 +431,19 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
           continue
         }
 
-        const contact = value.contacts?.[i] || value.contacts?.[0]
+        const contact =
+          value.contacts?.find((c) =>
+            message.from_user_id
+              ? c.user_id === message.from_user_id
+              : c.wa_id && c.wa_id === message.from
+          ) ??
+          value.contacts?.[i] ??
+          value.contacts?.[0]
+
+        if (message.type === 'system') {
+          await handleSystemMessage(message, config.account_id, config.user_id)
+          continue
+        }
         if (!contact) continue
 
         await processMessage(
@@ -484,7 +528,8 @@ async function handleStatusUpdate(status: {
   id: string
   status: string
   timestamp: string
-  recipient_id: string
+  recipient_id?: string
+  recipient_user_id?: string
   errors?: Array<{
     code?: number
     title?: string
@@ -670,24 +715,70 @@ async function flagBroadcastReplyIfAny(accountId: string, contactId: string) {
 }
 
 /**
+ * Learn the BSUID of customers we message by phone number: once they hide
+ * the number, only the BSUID tells who is writing. Delivered messages only,
+ * so a campaign asks once per customer.
+ */
+async function rememberRecipients(
+  statuses: Array<{ status: string; recipient_id?: string; recipient_user_id?: string }>,
+  phoneNumberId: string | undefined
+) {
+  const known = statuses.filter(
+    (s) => s.status === 'delivered' && s.recipient_id && isBsuid(s.recipient_user_id)
+  )
+  if (known.length === 0 || !phoneNumberId) return
+  const config = await resolveUniqueConfig(phoneNumberId, 'statuses')
+  if (!config) return
+  for (const s of known) {
+    await rememberUserId(supabaseAdmin(), {
+      accountId: config.account_id,
+      phone: s.recipient_id!,
+      userId: s.recipient_user_id!,
+    })
+  }
+}
+
+/**
+ * System messages aren't written by the customer: nothing is stored in the
+ * chat and no bot answers. A changed number is moved to the contact.
+ */
+async function handleSystemMessage(
+  message: WhatsAppMessage,
+  accountId: string,
+  ownerUserId: string
+) {
+  const system = message.system
+  if (system?.type !== 'user_changed_number' && system?.type !== 'user_changed_user_id') return
+  await applyNumberChange(supabaseAdmin(), {
+    accountId,
+    ownerUserId,
+    change: {
+      oldPhone: message.from,
+      oldUserId: system.previous_user_id,
+      newPhone: system.wa_id,
+      newUserId: system.user_id,
+    },
+  })
+}
+
+/**
  * Status fallback for a message no row is stored under by exact id.
  * Resolves the recipient's conversation, then matches on the inner
  * message key. Only runs for unmatched statuses, which are rare.
  */
 async function updateEchoMessageStatus(
-  status: { id: string; recipient_id: string },
+  status: { id: string; recipient_id?: string; recipient_user_id?: string },
   phoneNumberId: string,
   msgUpdate: Record<string, unknown>
 ) {
-  if (!status.recipient_id) return
+  if (!status.recipient_id && !status.recipient_user_id) return
   const config = await resolveUniqueConfig(phoneNumberId, 'statuses')
   if (!config) return
 
-  const contact = await findExistingContact(
-    supabaseAdmin(),
-    config.account_id,
-    normalizePhone(status.recipient_id)
-  )
+  const contact = await findWhatsAppContact(supabaseAdmin(), {
+    accountId: config.account_id,
+    identity: { phone: status.recipient_id, userId: status.recipient_user_id },
+  })
   if (!contact) return
 
   // Same canonical conversation findOrCreateConversation resolves to.
@@ -876,10 +967,13 @@ async function handleReaction(
  */
 interface SmbEchoValue {
   metadata?: { phone_number_id?: string }
+  contacts?: WebhookContact[]
   message_echoes?: Array<{
     id: string
     from?: string
+    /** Missing when the customer hides their number. */
     to?: string
+    to_user_id?: string
     timestamp?: string
     type?: string
     text?: { body?: string }
@@ -917,7 +1011,7 @@ async function handleSmbMessageEchoes(value: SmbEchoValue) {
   let accessToken: string | undefined
 
   for (const echo of echoes) {
-    if (!echo.id || !echo.to) continue
+    if (!echo.id || (!echo.to && !echo.to_user_id)) continue
 
     // Skip echoes of messages we sent ourselves (already stored).
     const { data: existing } = await supabaseAdmin()
@@ -928,13 +1022,19 @@ async function handleSmbMessageEchoes(value: SmbEchoValue) {
       .maybeSingle()
     if (existing) continue
 
-    const customerPhone = normalizePhone(echo.to)
-    const contactOutcome = await findOrCreateContact(
-      config.account_id,
-      config.user_id,
-      customerPhone,
-      customerPhone
-    )
+    // No name: keeps the contact's own name; a new contact falls back to
+    // the username or number until the customer writes.
+    const contactOutcome = await resolveWhatsAppContact(supabaseAdmin(), {
+      accountId: config.account_id,
+      ownerUserId: config.user_id,
+      identity: {
+        phone: echo.to,
+        userId: echo.to_user_id,
+        username: echo.to_user_id
+          ? value.contacts?.find((c) => c.user_id === echo.to_user_id)?.profile?.username
+          : null,
+      },
+    })
     if (!contactOutcome) continue
 
     const convResult = await findOrCreateConversation(
@@ -1137,11 +1237,18 @@ interface HistoryMessage extends Omit<WhatsAppMessage, 'from'> {
   history_context?: { status?: string }
 }
 
+interface HistoryThread {
+  /** The customer's number; missing when they hide it. */
+  id?: string
+  context?: { wa_id?: string; user_id?: string; username?: string }
+  messages?: HistoryMessage[]
+}
+
 interface HistoryValue {
   metadata?: { display_phone_number?: string; phone_number_id?: string }
   history?: Array<{
     metadata?: { phase?: number; chunk_order?: number; progress?: number }
-    threads?: Array<{ id?: string; messages?: HistoryMessage[] }>
+    threads?: HistoryThread[]
     /** Present instead of threads when the business declined sharing. */
     errors?: Array<{ code?: number; title?: string; message?: string }>
   }>
@@ -1207,7 +1314,7 @@ async function handleHistorySync(value: HistoryValue) {
 }
 
 async function importHistoryThread(
-  thread: { id?: string; messages?: HistoryMessage[] },
+  thread: HistoryThread,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   config: any,
   accessToken: string
@@ -1223,18 +1330,25 @@ async function importHistoryThread(
       m.type !== 'revoke' &&
       m.type !== 'edit'
   )
-  if (!thread.id || messages.length === 0) return
+  const customerUserId = thread.context?.user_id
+  // Never read a BSUID in `id` as a phone number.
+  const customerPhone = normalizePhone(
+    (isBsuid(thread.id) ? '' : thread.id) || thread.context?.wa_id || ''
+  )
+  if ((!customerPhone && !customerUserId) || messages.length === 0) return
 
-  const customerPhone = normalizePhone(thread.id)
   // Empty name: keeps an existing contact's name, and a new contact
   // falls back to the phone (history carries no profile names; the
   // address-book sync or the next inbound fills it in).
-  const contactOutcome = await findOrCreateContact(
-    config.account_id,
-    config.user_id,
-    customerPhone,
-    ''
-  )
+  const contactOutcome = await resolveWhatsAppContact(supabaseAdmin(), {
+    accountId: config.account_id,
+    ownerUserId: config.user_id,
+    identity: {
+      phone: customerPhone,
+      userId: customerUserId,
+      username: thread.context?.username,
+    },
+  })
   if (!contactOutcome) return
   const convResult = await findOrCreateConversation(
     config.account_id,
@@ -1263,7 +1377,9 @@ async function importHistoryThread(
     storedIds.add(message.id) // same id twice within one chunk
 
     const fromCustomer =
-      !message.from || normalizePhone(message.from) === customerPhone
+      !message.from ||
+      normalizePhone(message.from) === customerPhone ||
+      (!!customerUserId && message.from_user_id === customerUserId)
     const statusKey = message.history_context?.status?.toUpperCase() ?? ''
 
     let contentType: string
@@ -1377,7 +1493,14 @@ interface SmbStateSyncValue {
   state_sync?: Array<{
     type?: string
     action?: string
-    contact?: { full_name?: string; first_name?: string; phone_number?: string }
+    contact?: {
+      full_name?: string
+      first_name?: string
+      /** Missing when the customer hides their number. */
+      phone_number?: string
+      user_id?: string
+      username?: string
+    }
   }>
 }
 
@@ -1396,19 +1519,20 @@ async function handleSmbAppStateSync(value: SmbStateSyncValue) {
   for (const item of value.state_sync) {
     if (item.type !== 'contact' || item.action !== 'add') continue
     const phone = item.contact?.phone_number
-    if (!phone) continue
-    await findOrCreateContact(
-      config.account_id,
-      config.user_id,
-      normalizePhone(phone),
-      item.contact?.full_name || item.contact?.first_name || ''
-    )
+    const userId = item.contact?.user_id
+    if (!phone && !isBsuid(userId)) continue
+    await resolveWhatsAppContact(supabaseAdmin(), {
+      accountId: config.account_id,
+      ownerUserId: config.user_id,
+      identity: { phone, userId, username: item.contact?.username },
+      name: item.contact?.full_name || item.contact?.first_name,
+    })
   }
 }
 
 async function processMessage(
   message: WhatsAppMessage,
-  contact: { profile: { name: string }; wa_id: string },
+  contact: WebhookContact,
   // Tenancy. Resolved from the matched whatsapp_config row; every
   // contact / conversation / message row created downstream is
   // stamped with this so any member of the account can see it.
@@ -1419,18 +1543,25 @@ async function processMessage(
   configOwnerUserId: string,
   accessToken: string
 ) {
-  const senderPhone = normalizePhone(message.from)
-  const contactName = contact.profile.name
+  const username = contact.profile?.username ?? null
 
-  // Find or create contact
-  const contactOutcome = await findOrCreateContact(
+  // Find or create contact, by number or BSUID.
+  const contactOutcome = await resolveWhatsAppContact(supabaseAdmin(), {
     accountId,
-    configOwnerUserId,
-    senderPhone,
-    contactName
-  )
+    ownerUserId: configOwnerUserId,
+    identity: {
+      phone: message.from || sharedOwnNumber(message),
+      userId: message.from_user_id ?? contact.user_id,
+      username,
+    },
+    name: contact.profile?.name,
+  })
   if (!contactOutcome) return
   const contactRecord = contactOutcome.contact
+  const contactName = contact.profile?.name || contactRecord.name || ''
+  // The number may be hidden now but known from before; '' when never seen.
+  const senderPhone = normalizePhone(message.from || contactRecord.phone)
+  const senderUserId = contactRecord.wa_user_id ?? null
 
   // A first-ever message from this number just created the contact —
   // emit before conversation.created so subscribers see the entity
@@ -1440,6 +1571,8 @@ async function processMessage(
       contact_id: contactRecord.id,
       phone: contactRecord.phone,
       name: contactRecord.name,
+      user_id: senderUserId,
+      username,
       source: 'inbound',
     })
   }
@@ -1802,6 +1935,11 @@ async function processMessage(
     phone: senderPhone,
     /** Digits-only sender id, WATI's `waId`. */
     wa_id: senderPhone.replace(/\D/g, ''),
+    /** Business-scoped user id (BSUID). When the customer hides their
+     *  number, `phone` is '' and this is what to send the reply to. */
+    user_id: senderUserId,
+    /** WhatsApp username, without the @. */
+    username,
     /** WhatsApp profile name as sent by Meta. */
     sender_name: contactName,
     /** Contact row's (possibly user-edited) name. */
@@ -1841,6 +1979,8 @@ async function processMessage(
       whatsapp_message_id: message.id,
       phone: senderPhone,
       wa_id: senderPhone.replace(/\D/g, ''),
+      user_id: senderUserId,
+      username,
       sender_name: contactName,
       contact_name: contactRecord.name ?? contactName,
       timestamp: new Date(parseInt(message.timestamp) * 1000).toISOString(),
@@ -2058,6 +2198,16 @@ async function parseMessageContent(
       return { ...empty, contentText: '[Button reply]' }
     }
 
+    case 'contacts': {
+      const cards = (message.contacts ?? []).map((card) =>
+        [card.name?.formatted_name, ...(card.phones ?? []).map((p) => p.phone || p.wa_id)]
+          .filter(Boolean)
+          .join(' ')
+      )
+      const label = sharedOwnNumber(message) ? '📱 Shared their phone number:' : '👤 Contact:'
+      return { ...empty, contentText: `${label} ${cards.filter(Boolean).join(', ')}`.trim() }
+    }
+
     default:
       return {
         ...empty,
@@ -2066,74 +2216,15 @@ async function parseMessageContent(
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type ContactRow = any
-
-interface ContactOutcome {
-  contact: ContactRow
-  /** True when this call created the row; drives new_contact_created
-   *  automation dispatch in processMessage. */
-  wasCreated: boolean
-}
-
-async function findOrCreateContact(
-  accountId: string,
-  configOwnerUserId: string,
-  phone: string,
-  name: string
-): Promise<ContactOutcome | null> {
-  // Find an existing contact for this account by phone. The shared
-  // helper pre-filters in SQL by the last-8-digit suffix (so we don't
-  // pull every contact on every inbound message) then applies the
-  // strict `phonesMatch` in JS on the small candidate set. The same
-  // helper backs the manual contact form and CSV import, so all three
-  // paths agree on what "same number" means (issue #212).
-  const existingContact = await findExistingContact(
-    supabaseAdmin(),
-    accountId,
-    phone,
-  )
-
-  if (existingContact) {
-    // Update name if it changed
-    if (name && name !== existingContact.name) {
-      await supabaseAdmin()
-        .from('contacts')
-        .update({ name, updated_at: new Date().toISOString() })
-        .eq('id', existingContact.id)
-    }
-    return { contact: existingContact, wasCreated: false }
-  }
-
-  // Create new contact. account_id is the tenancy column;
-  // user_id is the NOT NULL FK audit column (no inbound message
-  // has a single "user who created" it — we attribute to the
-  // WhatsApp config owner as a stable default).
-  const { data: newContact, error: createError } = await supabaseAdmin()
-    .from('contacts')
-    .insert({
-      account_id: accountId,
-      user_id: configOwnerUserId,
-      phone,
-      name: name || phone,
-    })
-    .select()
-    .single()
-
-  if (createError) {
-    // Lost a race: a concurrent inbound delivery (or another path)
-    // created this contact between our lookup and insert, and the
-    // unique index (migration 022) rejected the duplicate. Re-resolve
-    // the existing row instead of dropping the message.
-    if (isUniqueViolation(createError)) {
-      const raced = await findExistingContact(supabaseAdmin(), accountId, phone)
-      if (raced) return { contact: raced, wasCreated: false }
-    }
-    console.error('Error creating contact:', createError)
-    return null
-  }
-
-  return { contact: newContact, wasCreated: true }
+/**
+ * The customer's own number, when this message answers our request for it.
+ * Any other shared contact card is somebody else's number.
+ */
+function sharedOwnNumber(message: WhatsAppMessage): string | null {
+  if (message.type !== 'contacts') return null
+  const card = message.contacts?.find((c) => c.origin === 'contact_request')
+  const phone = normalizePhone(card?.phones?.[0]?.wa_id || card?.phones?.[0]?.phone || '')
+  return isValidE164(phone) ? phone : null
 }
 
 async function findOrCreateConversation(
@@ -2173,7 +2264,7 @@ async function findOrCreateConversation(
   }
 
   // Create new conversation. Same tenancy + audit split as
-  // findOrCreateContact above.
+  // resolveWhatsAppContact.
   const { data: newConv, error: createError } = await supabaseAdmin()
     .from('conversations')
     .insert({
@@ -2188,7 +2279,7 @@ async function findOrCreateConversation(
     // Lost a race: a concurrent inbound delivery created the
     // conversation between our lookup and insert, and the unique index
     // (migration 036) rejected the duplicate. Re-resolve the winning
-    // row instead of dropping the message — mirrors findOrCreateContact.
+    // row instead of dropping the message — mirrors resolveWhatsAppContact.
     if (isUniqueViolation(createError)) {
       const { data: raced } = await supabaseAdmin()
         .from('conversations')

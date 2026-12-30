@@ -20,8 +20,10 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
+import { isUniqueViolation } from '@/lib/contacts/dedupe';
+import { findContactByRecipient } from '@/lib/contacts/whatsapp-identity';
 import { sanitizePhoneForMeta, isValidE164 } from '@/lib/whatsapp/phone-utils';
+import { isBsuid } from '@/lib/whatsapp/recipient';
 import { SendMessageError } from '@/lib/whatsapp/send-message';
 import { resolveAuditUserId, ContactError } from '@/lib/api/v1/contacts';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
@@ -34,7 +36,8 @@ export interface ResolvedConversation {
 }
 
 /**
- * Find or create the contact + conversation for `phone` within
+ * Find or create the contact + conversation for `phone` (or the BSUID of a
+ * customer who hides their number) within
  * `accountId`. Throws `SendMessageError` (shared with the send core,
  * so the route maps one error family) on a bad phone, a missing
  * WhatsApp config, or a DB failure.
@@ -45,8 +48,9 @@ export async function resolveConversationByPhone(
   phone: string,
   name?: string | null
 ): Promise<ResolvedConversation> {
-  const sanitized = sanitizePhoneForMeta(phone);
-  if (!isValidE164(sanitized)) {
+  const userId = isBsuid(phone) ? phone : null;
+  const sanitized = userId ?? sanitizePhoneForMeta(phone);
+  if (!userId && !isValidE164(sanitized)) {
     throw new SendMessageError(
       'bad_request',
       "'to' must be a valid phone number in E.164 format (e.g. +14155550123)",
@@ -89,7 +93,7 @@ export async function resolveConversationByPhone(
   let contactId: string;
   let contactCreated = false;
 
-  const existing = await findExistingContact(db, accountId, sanitized);
+  const existing = await findContactByRecipient(db, accountId, sanitized);
   if (existing) {
     contactId = existing.id;
     if (name && name !== existing.name) {
@@ -104,8 +108,9 @@ export async function resolveConversationByPhone(
       .insert({
         account_id: accountId,
         user_id: ownerUserId,
-        phone: sanitized,
-        name: name || sanitized,
+        phone: userId ? '' : sanitized,
+        name: name || (userId ? 'WhatsApp customer' : sanitized),
+        ...(userId && { wa_user_id: userId }),
       })
       .select('id')
       .single();
@@ -114,7 +119,7 @@ export async function resolveConversationByPhone(
       // Lost a race against a concurrent inbound/API create — the
       // unique index (migration 022) rejected the duplicate. Re-resolve.
       if (isUniqueViolation(createErr)) {
-        const raced = await findExistingContact(db, accountId, sanitized);
+        const raced = await findContactByRecipient(db, accountId, sanitized);
         if (raced) {
           contactId = raced.id;
         } else {
@@ -140,8 +145,9 @@ export async function resolveConversationByPhone(
   if (contactCreated) {
     await dispatchWebhookEvent(db, accountId, 'contact.created', {
       contact_id: contactId,
-      phone: sanitized,
-      name: name || sanitized,
+      phone: userId ? '' : sanitized,
+      name: name || (userId ? 'WhatsApp customer' : sanitized),
+      user_id: userId,
       source: 'api',
     });
   }

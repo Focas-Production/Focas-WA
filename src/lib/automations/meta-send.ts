@@ -8,11 +8,15 @@ import {
 } from '@/lib/flows/meta-send'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
-  sanitizePhoneForMeta,
-  isValidE164,
-  phoneVariants,
   isRecipientNotAllowedError,
 } from '@/lib/whatsapp/phone-utils'
+import {
+  AUTH_TEMPLATE_NEEDS_PHONE,
+  isBsuid,
+  needsPhoneNumber,
+  recipientAttempts,
+  recipientOf,
+} from '@/lib/whatsapp/recipient'
 import { resolveStoredValues } from '@/lib/whatsapp/template-fields'
 import { isMessageTemplate } from '@/lib/whatsapp/template-row-guard'
 import { supabaseAdmin } from './admin-client'
@@ -158,11 +162,11 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   // new tenancy column.
   const { data: contact, error: contactErr } = await db
     .from('contacts')
-    .select('id, phone, allow_automation_templates')
+    .select('*')
     .eq('id', input.contactId)
     .eq('account_id', input.accountId)
     .maybeSingle()
-  if (contactErr || !contact?.phone) {
+  if (contactErr || !contact) {
     throw new Error('contact not found for this account')
   }
 
@@ -172,9 +176,9 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
     throw new Error(AUTOMATION_TEMPLATES_BLOCKED_MESSAGE)
   }
 
-  const sanitized = sanitizePhoneForMeta(contact.phone)
-  if (!isValidE164(sanitized)) {
-    throw new Error(`contact phone invalid: ${contact.phone}`)
+  const recipient = recipientOf(contact)
+  if (!recipient) {
+    throw new Error(contact.phone ? `contact phone invalid: ${contact.phone}` : 'contact has no phone number')
   }
 
   const { data: config, error: configErr } = await db
@@ -201,6 +205,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
       .eq('language', input.language || 'en_US')
       .maybeSingle()
     if (rowError) throw new Error(`template lookup failed: ${rowError.message}`)
+    if (needsPhoneNumber(recipient, row?.category)) throw new Error(AUTH_TEMPLATE_NEEDS_PHONE)
     if (isMessageTemplate(row)) {
       template = row
       messageParams = resolveStoredValues(row, input.variables ?? {})
@@ -247,7 +252,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
       reference: walletChargeRef,
       category,
       pricePaise,
-      description: `Template "${input.templateName}" to ${sanitized} (automation)`,
+      description: `Template "${input.templateName}" to ${recipient} (automation)`,
       createdBy: input.userId,
       source: 'automation',
       sourceRef: input.automationId ?? null,
@@ -258,15 +263,15 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   // Same phone-variant retry as /api/whatsapp/send — Meta sandbox and
   // numbers registered with/without a trunk 0 both require this to
   // reliably land a message.
-  const variants = phoneVariants(sanitized)
-  let workingPhone = sanitized
+  const variants = recipientAttempts(recipient)
+  let workingRecipient = recipient
   let waMessageId = ''
   let lastError: unknown = null
   try {
     for (const v of variants) {
       try {
         waMessageId = await attempt(v)
-        workingPhone = v
+        workingRecipient = v
         lastError = null
         break
       } catch (err) {
@@ -287,8 +292,8 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
     await stampChargeReference(walletChargeRef, waMessageId)
   }
 
-  if (workingPhone !== sanitized) {
-    await db.from('contacts').update({ phone: workingPhone }).eq('id', contact.id)
+  if (workingRecipient !== recipient) {
+    await db.from('contacts').update({ phone: workingRecipient }).eq('id', contact.id)
   }
 
   // Persist the sent message so it appears in the inbox with a real
@@ -330,7 +335,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
       contact_id: contact.id,
       whatsapp_message_id: waMessageId,
       template_name: input.templateName,
-      phone: workingPhone,
+      phone: isBsuid(workingRecipient) ? null : workingRecipient,
       sender_type: 'bot',
     })
   } else {
@@ -340,7 +345,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
       whatsapp_message_id: waMessageId,
       content_type: 'text',
       text: input.text,
-      phone: workingPhone,
+      phone: isBsuid(workingRecipient) ? null : workingRecipient,
       sender_type: 'bot',
     })
   }

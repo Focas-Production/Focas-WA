@@ -6,9 +6,7 @@ import { createFakeDb, type FakeDb } from '@/lib/triage/fake-db'
 const sendCallAction = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/whatsapp/calling-api', () => ({ sendCallAction }))
 vi.mock('@/lib/whatsapp/encryption', () => ({ decrypt: (s: string) => s }))
-vi.mock('@/lib/api/v1/contacts', () => ({
-  findOrCreateContact: vi.fn(async () => ({ id: 'contact-1', created: false })),
-}))
+vi.mock('@/lib/webhooks/deliver', () => ({ dispatchWebhookEvent: vi.fn() }))
 
 import { performCallAction, type CallAction } from './actions'
 import { isCallingAvailable, isCallingOn, saveCoexistenceFlag } from './eligibility'
@@ -67,6 +65,7 @@ beforeEach(() => {
         calling_enabled: true,
       },
     ],
+    contacts: [{ id: 'contact-1', account_id: 'acc-1', name: 'Asha', phone: '919800000000' }],
     whatsapp_calls: [],
     whatsapp_call_sessions: [],
   })
@@ -119,6 +118,17 @@ describe('calls webhook', () => {
       expect(sessions()).toHaveLength(0)
     },
   )
+
+  it('finds or creates the contact of a caller who hides the number', async () => {
+    db.tables.contacts[0].wa_user_id = 'IN.1'
+    await connect({ from: undefined, from_user_id: 'IN.1' })
+    await connect({ id: 'wacid.2', from: undefined, from_user_id: 'IN.2' })
+    expect(calls()).toMatchObject([
+      { contact_id: 'contact-1', caller_phone: null },
+      { contact_id: 'contacts-2', caller_phone: null },
+    ])
+    expect(db.tables.contacts[1]).toMatchObject({ phone: '', wa_user_id: 'IN.2', name: 'Asha' })
+  })
 
   it('ignores a duplicate delivery', async () => {
     await connect()

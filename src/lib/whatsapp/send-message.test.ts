@@ -338,3 +338,39 @@ describe('sendMessageToConversation — allow_api_templates (migration 048)', ()
     expect(err.code).toBe('whatsapp_not_configured');
   });
 });
+
+describe('sendMessageToConversation — a customer who hides their number', () => {
+  const ID = 'IN.1199669462526114';
+  const template = (category: string) => ({
+    id: 'tpl-1', user_id: 'u-1', name: 'promo', category, language: 'en_US',
+    body_text: 'Hi', created_at: '2026-01-01T00:00:00Z',
+  });
+  const hiddenDb = (category: string, writes: Array<{ table: string; op: string; value: unknown }> = []) =>
+    fakeDb(
+      {
+        conversations: { id: 'cv-1', contact: { id: 'ct-1', phone: '', wa_user_id: ID } },
+        whatsapp_config: { id: 'cfg-1', phone_number_id: 'pn-1', access_token: 'tok' },
+        message_templates: template(category),
+        messages: { id: 'msg-1' },
+      },
+      writes
+    );
+  const params = { conversationId: 'cv-1', messageType: 'template', templateName: 'promo' } as const;
+
+  it('sends to the user id once and never stores it as a phone number', async () => {
+    walletMocks.getTemplateCharge.mockResolvedValue({ category: 'marketing', pricePaise: 0 });
+    metaMocks.sendTemplateMessage.mockClear();
+    const writes: Array<{ table: string; op: string; value: unknown }> = [];
+    await sendMessageToConversation(hiddenDb('Marketing', writes), 'acct-1', params);
+    expect(metaMocks.sendTemplateMessage).toHaveBeenCalledTimes(1);
+    expect(metaMocks.sendTemplateMessage).toHaveBeenCalledWith(expect.objectContaining({ to: ID }));
+    expect(writes.filter((w) => w.table === 'contacts')).toEqual([]);
+  });
+
+  it('refuses login code templates before charging', async () => {
+    walletMocks.chargeTemplateSend.mockClear();
+    const err = await sendMessageToConversation(hiddenDb('Authentication'), 'acct-1', params).catch((e) => e);
+    expect(err).toMatchObject({ code: 'phone_required', status: 400 });
+    expect(walletMocks.chargeTemplateSend).not.toHaveBeenCalled();
+  });
+});
