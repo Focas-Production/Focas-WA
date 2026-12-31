@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import { Loader2, Upload, Trash2, Mail, CircleAlert } from 'lucide-react';
 
 import { createClient } from '@/lib/supabase/client';
+import { needsMfaCode } from '@/lib/auth/mfa-client';
+import { MfaCodeDialog } from '@/components/auth/mfa-code-dialog';
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,6 +45,7 @@ export function ProfileForm() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [removeAvatar, setRemoveAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
   // The address waiting for confirmation. Seeded from the auth user's
   // `new_email` so the notice survives a reload; set directly after a
   // successful request so it shows immediately.
@@ -103,6 +106,10 @@ export function ProfileForm() {
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    await save();
+  };
+
+  const save = async () => {
     if (!user || !profile) return;
 
     const trimmedName = fullName.trim();
@@ -118,6 +125,16 @@ export function ProfileForm() {
 
     setSaving(true);
     try {
+      // An email change needs the authenticator code first; ask before
+      // saving anything so nothing is half-applied.
+      if (
+        trimmedEmail.toLowerCase() !== profile.email.toLowerCase() &&
+        (await needsMfaCode(supabase))
+      ) {
+        setCodeOpen(true);
+        return;
+      }
+
       let nextAvatarUrl: string | null = profile.avatar_url ?? null;
 
       // Upload a newly-staged image, if any.
@@ -363,6 +380,14 @@ export function ProfileForm() {
           </Button>
         </div>
       </form>
+      <MfaCodeDialog
+        open={codeOpen}
+        onOpenChange={setCodeOpen}
+        onVerified={async () => {
+          setCodeOpen(false);
+          await save();
+        }}
+      />
     </section>
   );
 }

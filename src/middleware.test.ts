@@ -8,7 +8,15 @@ import { NextRequest } from "next/server";
 //                      i.e. the freshly *rotated* auth token. The whole point
 //                      of the test is that these must survive onto whatever
 //                      response the middleware returns — including redirects.
-let mockUser: { id: string } | null = null;
+let mockUser: { id: string; factors?: { status: string }[] } | null = null;
+// Two-factor knobs: session level, team switch, and lookup failure.
+let mockAal = "aal1";
+let mockRequired: boolean | null = false;
+const rpc = vi.fn(async () =>
+  mockRequired === null
+    ? { data: null, error: { message: "boom" } }
+    : { data: mockRequired, error: null },
+);
 let refreshedCookies: Array<{
   name: string;
   value: string;
@@ -31,7 +39,13 @@ vi.mock("@supabase/ssr", () => ({
         if (refreshedCookies.length) opts.cookies.setAll(refreshedCookies);
         return { data: { user: mockUser } };
       },
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: { currentLevel: mockAal },
+        }),
+      },
     },
+    rpc,
   }),
 }));
 
@@ -43,6 +57,8 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
   mockUser = null;
   refreshedCookies = [];
+  mockAal = "aal1";
+  mockRequired = false;
 });
 
 afterEach(() => vi.clearAllMocks());
@@ -109,5 +125,86 @@ describe("middleware — refreshed auth cookies survive redirects", () => {
     // No redirect — the normal NextResponse.next() already carries cookies.
     expect(res.headers.get("location")).toBeNull();
     expect(res.cookies.get(ROTATED.name)?.value).toBe(ROTATED.value);
+  });
+});
+
+describe("middleware — two-factor gate", () => {
+  const VERIFIED = [{ status: "verified" }];
+  const go = (path: string) =>
+    middleware(new NextRequest(`https://app.test${path}`));
+  const location = (res: Response) =>
+    res.headers.get("location")?.replace("https://app.test", "") ?? null;
+
+  it("asks for a code when the switch is on and an app is set up", async () => {
+    mockUser = { id: "u", factors: VERIFIED };
+    mockRequired = true;
+    refreshedCookies = [ROTATED];
+    const res = await go("/inbox?c=1");
+    expect(location(res)).toBe("/mfa?next=%2Finbox%3Fc%3D1");
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(res.cookies.get(ROTATED.name)?.value).toBe(ROTATED.value);
+  });
+
+  it("asks for setup when there is no verified app", async () => {
+    mockUser = { id: "u", factors: [{ status: "unverified" }] };
+    mockRequired = true;
+    expect(location(await go("/dashboard"))).toBe(
+      "/mfa/setup?next=%2Fdashboard",
+    );
+    // Being on the wrong step moves you to the right one, keeping next.
+    expect(location(await go("/mfa?next=/inbox"))).toBe(
+      "/mfa/setup?next=%2Finbox",
+    );
+    expect(location(await go("/mfa/setup"))).toBeNull();
+  });
+
+  it("lets an aal2 session through without a switch lookup", async () => {
+    mockUser = { id: "u", factors: VERIFIED };
+    mockRequired = true;
+    mockAal = "aal2";
+    expect(location(await go("/dashboard"))).toBeNull();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(location(await go("/mfa?next=/inbox"))).toBe("/inbox");
+    expect(location(await go("/mfa?next=//evil.test"))).toBe("/dashboard");
+  });
+
+  it("keeps password-only login while the switch is off", async () => {
+    mockUser = { id: "u", factors: VERIFIED };
+    expect(location(await go("/dashboard"))).toBeNull();
+    expect((await go("/api/contacts")).status).toBe(200);
+  });
+
+  it("returns 403 mfa_required for signed-in API calls", async () => {
+    mockUser = { id: "u", factors: VERIFIED };
+    mockRequired = true;
+    const res = await go("/api/account/members");
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("mfa_required");
+  });
+
+  it("leaves calls without a login session alone", async () => {
+    mockRequired = true;
+    expect((await go("/api/v1/contacts")).status).toBe(200);
+    expect((await go("/api/whatsapp/webhook")).status).toBe(200);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(location(await go("/mfa"))).toBe("/login");
+  });
+
+  it("blocks when the switch cannot be read", async () => {
+    mockUser = { id: "u" };
+    mockRequired = null;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await go("/dashboard")).status).toBe(503);
+    expect((await go("/api/account")).status).toBe(503);
+    log.mockRestore();
+  });
+
+  it("keeps the invite destination and the email callback reachable", async () => {
+    mockUser = { id: "u", factors: VERIFIED };
+    mockRequired = true;
+    expect(location(await go("/login?invite=abc"))).toBe(
+      "/mfa?next=%2Fjoin%2Fabc",
+    );
+    expect(location(await go("/auth/callback?code=x"))).toBeNull();
   });
 });

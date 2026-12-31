@@ -16,6 +16,57 @@
     "noAccount": "Don't have an account?",
     "createAccount": "Create account"
   },
+  "TwoFactor": {
+    "codeLabel": "6-digit code",
+    "verify": "Verify",
+    "finishSetup": "Finish setup",
+    "wrongCode": "That code is wrong or has expired. Enter the newest code from your app.",
+    "noFactor": "No authenticator app is set up. Reload the page and try again.",
+    "genericError": "Something went wrong. Please try again.",
+    "setupFailed": "Could not start setup. Please try again.",
+    "tryAgain": "Try again",
+    "stepInstall": "Install Google Authenticator or a similar app on your phone.",
+    "stepScan": "In the app, scan this QR code.",
+    "stepCode": "Enter the 6-digit code the app shows.",
+    "qrAlt": "QR code for your authenticator app",
+    "manualKey": "Can't scan it? Enter this key in the app:",
+    "verifyTitle": "Enter your code",
+    "verifyDesc": "Open your authenticator app and enter the 6-digit code for FOCAS CRM.",
+    "setupTitle": "Set up two-factor login",
+    "setupDesc": "Your team requires a code from your phone at login. You only set this up once.",
+    "lostPhone": "Lost your phone? Ask an owner or admin to reset your two-factor login.",
+    "signOut": "Sign out",
+    "confirmTitle": "Confirm it's you",
+    "confirmDesc": "Enter the 6-digit code from your authenticator app to make this change.",
+    "cardTitle": "Two-factor login for your team",
+    "cardDesc": "Ask every member for a code from their authenticator app after their password.",
+    "statusOn": "On: everyone needs a code to log in.",
+    "statusOff": "Off: everyone logs in with only a password.",
+    "adminOnly": "Only owners and admins can change this.",
+    "loadFailed": "Could not load the two-factor setting. Reload the page to try again.",
+    "turnOnTitle": "Turn on two-factor login?",
+    "turnOnDesc": "Every member, including you, will need a code to log in. Members who haven't set up an app will be asked to do it on their next page load. Confirm with your own app first.",
+    "turnOffTitle": "Turn off two-factor login?",
+    "turnOffDesc": "Everyone will log in with only a password, which is less secure. Enter a code to confirm.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "turnedOn": "Two-factor login is on",
+    "turnedOff": "Two-factor login is off",
+    "cancel": "Cancel"
+  },
+  "ResetPassword": {
+    "title": "Choose a new password",
+    "description": "Use at least {min} characters.",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm new password",
+    "save": "Save password",
+    "tooShort": "Password must be at least {min} characters",
+    "mismatch": "The passwords do not match",
+    "failed": "Could not save the password. Please try again.",
+    "invalidTitle": "This link no longer works",
+    "invalidDesc": "It may have expired or been used already.",
+    "requestNew": "Request a new reset link"
+  },
   "Sidebar": {
     "title": "FOCAS CRM",
     "dashboard": "Dashboard",
@@ -1950,7 +2001,13 @@
       "removeDialogDesc": "Remove <bold>{name}</bold> from the account? They'll be signed out of this account and given a fresh personal account on their next sign-in. Their login isn't deleted.",
       "cancel": "Cancel",
       "removing": "Removing...",
-      "removeBtn": "Remove member"
+      "removeBtn": "Remove member",
+      "resetMfa": "Reset 2FA",
+      "resetMfaTitle": "Reset two-factor login",
+      "resetMfaDesc": "Remove the authenticator app of <bold>{name}</bold>? They will be signed out on every device. If two-factor login is on, they set it up again at their next login. First make sure the request really came from them.",
+      "resetMfaToast": "Reset two-factor login for {name}",
+      "resetMfaNothing": "{name} has no authenticator app set up",
+      "resetMfaFailed": "Failed to reset two-factor login"
     },
     "invite": {
       "inviteCreated": "Invite created",
@@ -2328,7 +2385,7 @@
     },
     "security": {
       "title": "Login & security",
-      "description": "Change your password and sign out of your devices. These keep your account safe."
+      "description": "Change your password, manage two-factor login, and sign out of your devices. These keep your account safe."
     },
     "wallet": {
       "title": "Wallet",

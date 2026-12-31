@@ -29,6 +29,7 @@ import {
   Mail,
   MailX,
   Plus,
+  ShieldOff,
   Trash2,
   UsersRound,
 } from 'lucide-react';
@@ -136,6 +137,7 @@ export function MembersTab() {
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [removingMember, setRemovingMember] = useState<Member | null>(null);
+  const [resettingMember, setResettingMember] = useState<Member | null>(null);
   const [pendingMemberAction, setPendingMemberAction] = useState<string | null>(
     null,
   );
@@ -249,6 +251,34 @@ export function MembersTab() {
     } catch (err) {
       console.error('[MembersTab] remove error:', err);
       toast.error('Could not reach the server');
+    } finally {
+      setPendingMemberAction(null);
+    }
+  }
+
+  async function handleResetMfa() {
+    if (!resettingMember) return;
+    setPendingMemberAction(resettingMember.user_id);
+    try {
+      const res = await fetch(
+        `/api/account/members/${resettingMember.user_id}/mfa`,
+        { method: 'DELETE' },
+      );
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(payload.error || t('resetMfaFailed'));
+        return;
+      }
+      const name = resettingMember.full_name || t('unnamed');
+      toast.success(
+        payload.hadFactor
+          ? t('resetMfaToast', { name })
+          : t('resetMfaNothing', { name }),
+      );
+      setResettingMember(null);
+    } catch (err) {
+      console.error('[MembersTab] reset 2FA error:', err);
+      toast.error(t('resetMfaFailed'));
     } finally {
       setPendingMemberAction(null);
     }
@@ -447,6 +477,20 @@ export function MembersTab() {
                       </span>
                     )}
 
+                    {/* Reset two-factor (lost phone). Same visibility
+                        as Remove. */}
+                    {canManageMembers && !isOwnerRow && !isSelf && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setResettingMember(member)}
+                        disabled={isBusy}
+                      >
+                        <ShieldOff className="size-4" />
+                        {t('resetMfa')}
+                      </Button>
+                    )}
+
                     {/* Remove. Admin+ only; never on the owner row;
                         never on yourself. Pre-polish styling was
                         neutral-default + red-on-hover — the
@@ -565,6 +609,43 @@ export function MembersTab() {
         onOpenChange={setInviteOpen}
         onCreated={loadEverything}
       />
+
+      <Dialog
+        open={resettingMember !== null}
+        onOpenChange={(open) => {
+          if (!open) setResettingMember(null);
+        }}
+      >
+        <DialogContent className="bg-popover border-border sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-popover-foreground">
+              <AlertTriangle className="size-4 text-warning" />
+              {t('resetMfaTitle')}
+            </DialogTitle>
+            <DialogDescription className="text-muted-foreground">
+              {t.rich('resetMfaDesc', {
+                name: resettingMember?.full_name || t('unnamed'),
+                bold: (chunks: React.ReactNode) => <strong>{chunks}</strong>,
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="bg-popover border-border">
+            <Button
+              variant="outline"
+              onClick={() => setResettingMember(null)}
+              className="border-border text-muted-foreground hover:bg-muted"
+            >
+              {t('cancel')}
+            </Button>
+            <Button onClick={handleResetMfa} disabled={!!pendingMemberAction}>
+              {pendingMemberAction && (
+                <Loader2 className="size-4 animate-spin" />
+              )}
+              {t('resetMfa')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={removingMember !== null}

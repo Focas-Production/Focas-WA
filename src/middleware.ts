@@ -1,5 +1,11 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import {
+  isMfaExemptPath,
+  isMfaPath,
+  mfaNextPath,
+  mfaRequirement,
+} from '@/lib/auth/mfa'
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
@@ -42,6 +48,82 @@ export async function middleware(request: NextRequest) {
     return response
   }
 
+  // Two-factor gate. While the team switch (accounts.mfa_required) is on,
+  // a password-only session may only reach the code / setup screens.
+  // Requests without a login session (API keys, webhooks, cron) have no
+  // `user` and never enter this block. The database enforces the same
+  // rule (migration 074); this decides what the user sees.
+  const { pathname } = request.nextUrl
+  if (user && !isMfaExemptPath(pathname)) {
+    const { data: level } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
+    const aal = level?.currentLevel ?? null
+
+    let required = false
+    if (aal !== 'aal2') {
+      const { data, error } = await supabase.rpc('my_mfa_required')
+      if (error || typeof data !== 'boolean') {
+        // Fail closed: we can't tell whether a code is needed.
+        console.error(
+          '[middleware] my_mfa_required failed (is migration 074 applied?):',
+          error?.message
+        )
+        const init = {
+          status: 503,
+          headers: { 'Cache-Control': 'private, no-store', 'Retry-After': '10' },
+        }
+        const message = 'Could not check sign-in security. Please try again.'
+        return withRefreshedCookies(
+          pathname.startsWith('/api/')
+            ? NextResponse.json({ error: message }, init)
+            : new NextResponse(message, init)
+        )
+      }
+      required = data
+    }
+
+    const requirement = mfaRequirement({
+      required,
+      aal,
+      // From getUser(), so fresh from the auth server.
+      hasVerifiedFactor: !!user.factors?.some((f) => f.status === 'verified'),
+    })
+
+    const redirectNoStore = (path: string) => {
+      const response = NextResponse.redirect(new URL(path, request.nextUrl))
+      response.headers.set('Cache-Control', 'private, no-store')
+      return withRefreshedCookies(response)
+    }
+
+    if (requirement === 'ok') {
+      if (isMfaPath(pathname)) {
+        return redirectNoStore(mfaNextPath(request.nextUrl.searchParams.get('next')))
+      }
+    } else {
+      if (pathname.startsWith('/api/')) {
+        return withRefreshedCookies(
+          NextResponse.json(
+            { error: 'Two-factor authentication required', code: 'mfa_required' },
+            { status: 403 }
+          )
+        )
+      }
+      const step = requirement === 'verify' ? '/mfa' : '/mfa/setup'
+      if (pathname !== step) {
+        const invite = request.nextUrl.searchParams.get('invite')
+        let next: string
+        if (isMfaPath(pathname)) {
+          next = mfaNextPath(request.nextUrl.searchParams.get('next'))
+        } else if (['/login', '/signup', '/forgot-password'].includes(pathname)) {
+          next = invite ? `/join/${encodeURIComponent(invite)}` : '/dashboard'
+        } else {
+          next = mfaNextPath(pathname + request.nextUrl.search)
+        }
+        return redirectNoStore(`${step}?next=${encodeURIComponent(next)}`)
+      }
+      return supabaseResponse
+    }
+  }
+
   // Auth pages - redirect to dashboard if already logged in.
   // Exception: when an invite token is in the query string we
   // send the already-signed-in user to /join/<token> instead so
@@ -70,7 +152,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // Protected pages - redirect to login if not authenticated
-  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/reply-materials', '/routing', '/default-actions', '/flows', '/agents', '/sequences', '/whatsapp-flows', '/comment-automations', '/settings', '/tickets', '/calls']
+  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/reply-materials', '/routing', '/default-actions', '/flows', '/agents', '/sequences', '/whatsapp-flows', '/comment-automations', '/settings', '/tickets', '/calls', '/mfa']
   if (!user && protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'

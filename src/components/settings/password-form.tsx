@@ -1,10 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import { createClient as createPlainClient } from '@supabase/supabase-js';
 import { toast } from 'sonner';
 import { Loader2, KeyRound } from 'lucide-react';
 
 import { createClient } from '@/lib/supabase/client';
+import { getVerifiedFactorId, needsMfaCode } from '@/lib/auth/mfa-client';
+import { MfaCodeDialog } from '@/components/auth/mfa-code-dialog';
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,6 +23,30 @@ import { useTranslations } from 'next-intl';
 
 const MIN_PASSWORD = 8;
 
+/**
+ * Check a password without touching the current session. Signing in on
+ * the main client would replace an aal2 (code-verified) session with a
+ * password-only one, and Supabase would then refuse the update.
+ */
+async function passwordIsCorrect(email: string, password: string) {
+  const probe = createPlainClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        storageKey: 'password-check',
+      },
+    },
+  );
+  const { error } = await probe.auth.signInWithPassword({ email, password });
+  if (error) return false;
+  await probe.auth.signOut({ scope: 'local' });
+  return true;
+}
+
 export function PasswordForm() {
   const t = useTranslations('Settings.profile');
   const { profile } = useAuth();
@@ -30,6 +57,27 @@ export function PasswordForm() {
   const [confirm, setConfirm] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [codeOpen, setCodeOpen] = useState(false);
+
+  const updatePassword = async () => {
+    setSaving(true);
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: next,
+      });
+      if (updateError) {
+        toast.error(t('passwordUpdateFailed', { message: updateError.message }));
+        return;
+      }
+
+      setCurrent('');
+      setNext('');
+      setConfirm('');
+      toast.success(t('passwordUpdated'));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,29 +99,28 @@ export function PasswordForm() {
     try {
       // Supabase doesn't expose a "verify password without issuing a
       // session" API, so we re-authenticate with the provided current
-      // password. If it matches, the session refreshes silently; if it
-      // doesn't, we abort before calling updateUser.
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: profile.email,
-        password: current,
-      });
-      if (signInError) {
+      // password and abort if it doesn't match. Without an
+      // authenticator the main session simply refreshes; with one, use
+      // a throwaway session so the main one keeps its level.
+      const hasFactor = (await getVerifiedFactorId(supabase)) !== null;
+      const correct = hasFactor
+        ? await passwordIsCorrect(profile.email, current)
+        : !(
+            await supabase.auth.signInWithPassword({
+              email: profile.email,
+              password: current,
+            })
+          ).error;
+      if (!correct) {
         toast.error(t('currentPasswordIncorrect'));
         return;
       }
 
-      const { error: updateError } = await supabase.auth.updateUser({
-        password: next,
-      });
-      if (updateError) {
-        toast.error(t('passwordUpdateFailed', { message: updateError.message }));
+      if (hasFactor && (await needsMfaCode(supabase))) {
+        setCodeOpen(true);
         return;
       }
-
-      setCurrent('');
-      setNext('');
-      setConfirm('');
-      toast.success(t('passwordUpdated'));
+      await updatePassword();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
       toast.error(msg);
@@ -166,6 +213,14 @@ export function PasswordForm() {
             </Button>
           </div>
         </form>
+        <MfaCodeDialog
+          open={codeOpen}
+          onOpenChange={setCodeOpen}
+          onVerified={async () => {
+            setCodeOpen(false);
+            await updatePassword();
+          }}
+        />
       </CardContent>
     </Card>
   );

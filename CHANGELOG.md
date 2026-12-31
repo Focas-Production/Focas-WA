@@ -11,6 +11,16 @@ and polish.
 
 ## [Unreleased]
 
+### Two-factor login for the team
+
+- Owners and admins can turn on two-factor login in Settings → Login & security.
+  While it is on, every member enters a 6-digit code from an authenticator app
+  after their password. It is off by default.
+- Admins can reset a member's authenticator (lost phone) from Settings → Members.
+- The "Forgot password" email now opens a working page to choose a new password.
+- **Apply migration `074_mfa_team_switch.sql` before deploying this version.**
+  The app cannot open pages for signed-in users without it.
+
 ### Pages and rows per page in every long list
 
 - Contacts, tickets, notifications, calls, broadcasts (campaigns, recipients and

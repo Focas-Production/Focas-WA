@@ -209,6 +209,23 @@ Full walkthrough with screenshots:
 > (Vercel, Railway, your own VPS). Hostinger is recommended, not
 > required._
 
+## Two-factor login
+
+Off by default. An owner or admin turns it on for the whole team in
+**Settings → Login & security**; every member then sets up an authenticator app
+and enters a code at login.
+
+1. In Supabase, check that TOTP (authenticator app) is enabled under
+   **Authentication → Multi-Factor**.
+2. Apply `supabase/migrations/074_mfa_team_switch.sql`, **then** deploy the app.
+3. Tell your team, then turn the switch on.
+
+**Lost phone:** an owner or admin uses **Reset 2FA** in Settings → Members. If
+the owner is locked out, remove their MFA factor from their user record in the
+Supabase dashboard. To switch it off for a locked-out team, run
+`UPDATE accounts SET mfa_required = FALSE WHERE id = '<account id>';` in the
+Supabase SQL editor.
+
 ## Documentation
 
 Full self-host documentation — Supabase migrations, WhatsApp Business
