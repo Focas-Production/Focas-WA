@@ -18,6 +18,11 @@ vi.mock('@/lib/whatsapp/meta-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/whatsapp/meta-api')>()),
   ...metaMocks,
 }));
+vi.mock('@/lib/social/send', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/social/send')>()),
+  resolveSocialTarget: vi.fn(async () => ({ channel: 'instagram' })),
+  deliverSocialMessage: vi.fn(async () => 'mid.1'),
+}));
 vi.mock('@/lib/webhooks/deliver', () => ({ dispatchWebhookEvent: vi.fn() }));
 vi.mock('@/lib/flows/admin-client', () => {
   const chain: Record<string, unknown> = {};
@@ -287,6 +292,43 @@ describe('sendMessageToConversation — inbox copy of API template sends', () =>
     expect(convUpdate?.value).toMatchObject({
       last_message_text: 'Hi Ravi, calendar: https://x',
     });
+    // An inbox send names no API key.
+    expect(insert?.value).not.toHaveProperty('sender_id');
+
+    await sendMessageToConversation(db, 'acct-1', {
+      conversationId: 'cv-1',
+      messageType: 'template',
+      templateName: 'live_class_removed',
+      templateMessageParams: { name: 'Ravi', calendar_link: 'https://x' },
+      chargeSource: { source: 'api', sourceRef: 'key-1' },
+    });
+    const inserts = writes.filter((w) => w.table === 'messages' && w.op === 'insert');
+    expect(inserts[1].value).toMatchObject({ sender_type: 'agent', sender_id: 'key-1' });
+  });
+});
+
+describe('sendMessageToConversation — Instagram / Messenger', () => {
+  it.each(['instagram', 'messenger'])('names the API key only on API sends (%s)', async (channel) => {
+    const writes: Array<{ table: string; op: string; value: unknown }> = [];
+    const db = fakeDb(
+      {
+        conversations: { id: 'cv-1', channel, contact: { id: 'ct-1' } },
+        messages: { id: 'msg-1' },
+      },
+      writes
+    );
+    const params = { conversationId: 'cv-1', messageType: 'text', contentText: 'Hi' } as const;
+
+    await sendMessageToConversation(db, 'acct-1', params);
+    await sendMessageToConversation(db, 'acct-1', {
+      ...params,
+      chargeSource: { source: 'api', sourceRef: 'key-1' },
+    });
+
+    const [inbox, api] = writes.filter((w) => w.table === 'messages' && w.op === 'insert');
+    expect(inbox.value).toMatchObject({ sender_type: 'agent', message_id: 'mid.1' });
+    expect(inbox.value).not.toHaveProperty('sender_id');
+    expect(api.value).toMatchObject({ sender_type: 'agent', sender_id: 'key-1' });
   });
 });
 

@@ -49,6 +49,9 @@ describe('serializeMessage', () => {
     expect(outMsg).not.toHaveProperty('message_id');
 
     const agent = { ...inbound, sender_type: 'agent' } as unknown as Message;
-    expect(serializeMessage(agent).direction).toBe('outbound');
+    expect(serializeMessage(agent)).toMatchObject({ direction: 'outbound', sent_via_api: false });
+    const viaApi = serializeMessage({ ...agent, sender_id: 'key' });
+    expect(viaApi.sent_via_api).toBe(true);
+    expect(viaApi).not.toHaveProperty('sender_id');
   });
 });

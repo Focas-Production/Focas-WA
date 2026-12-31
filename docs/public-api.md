@@ -43,7 +43,7 @@ it. Grant the minimum.
 
 | Scope                | Allows                                   |
 | -------------------- | ---------------------------------------- |
-| `messages:send`      | Send WhatsApp messages, start chatbots   |
+| `messages:send`      | Send WhatsApp messages, list templates, start chatbots |
 | `messages:read`      | Read messages and delivery status        |
 | `contacts:read`      | List and read contacts                   |
 | `contacts:write`     | Create and update contacts               |
@@ -258,6 +258,38 @@ semantics: soft failures return 200 with `{ "shown": false, "reason":
 | "meta_rejected" }` — fire-and-forget, never retry. Success is
 `{ "shown": true }`.
 
+### `GET /api/v1/templates`
+
+List the approved templates, i.e. those you can send. Scope:
+`messages:send`. Not paginated.
+
+```json
+{
+  "data": [
+    {
+      "name": "order_update",
+      "language": "en_US",
+      "category": "Utility",
+      "body": "Hi {{1}}, your order has shipped.",
+      "variables": [
+        { "in": "body", "name": "1" },
+        { "in": "button", "index": 0, "text": "Track" }
+      ]
+    }
+  ]
+}
+```
+
+`variables` lists every value a send needs and where it goes in
+`template.params` of `POST /api/v1/messages`:
+
+| `in` | Pass it as |
+| --- | --- |
+| `body` | `params.body[name]` |
+| `header` | `params.headerText` |
+| `header_media` | `params.headerMediaUrl`, a public link to the `format` (`image`, `video` or `document`) |
+| `button` | `params.buttonParams[index]` |
+
 ### `GET /api/v1/chatbots`
 
 List the active chatbots, i.e. those you can start. Scope:
@@ -383,6 +415,17 @@ Paginated. Each message includes its `direction` (`inbound` /
 `outbound`), `status` (delivery state), `whatsapp_message_id`, and
 `content_*`. The conversation is verified to belong to your account
 first (`404` otherwise).
+
+`sender_type` is `customer`, `agent` or `bot`. An `agent` message with
+`sent_via_api: true` came from another app through `POST /api/v1/messages`, not
+from a person. Messages sent before this field existed say `false`.
+
+### `GET /api/v1/conversations/{id}/chatbot-runs`
+
+The latest 100 chatbot runs in a conversation, newest first. Scope:
+`messages:read`. Returns `[{ "id", "chatbot_id", "chatbot_name", "status",
+"started_at", "ended_at" }]`. `status` is `active`, `completed`, `handed_off`,
+`timed_out`, `paused_by_agent` or `failed`; `ended_at` is `null` while active.
 
 ### `POST /api/v1/broadcasts`
 

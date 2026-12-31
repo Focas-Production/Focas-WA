@@ -11,6 +11,16 @@ and polish.
 
 ## [Unreleased]
 
+### Templates, chatbot runs and API messages in the public API
+
+- **Public API:** `GET /api/v1/templates` lists the approved templates with the
+  values each one needs. Works with existing keys that have `messages:send`.
+- **Public API:** `GET /api/v1/conversations/{id}/chatbot-runs` lists when
+  chatbots started and ended in a chat (`messages:read`).
+- **Public API:** messages carry `sent_via_api`, which tells text sent by another
+  app from text typed by a person. It is set from this version on.
+- No migration needed.
+
 ### Two-factor login for the team
 
 - Owners and admins can turn on two-factor login in Settings → Login & security.

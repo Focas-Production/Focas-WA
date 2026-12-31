@@ -582,6 +582,8 @@ export async function sendMessageToConversation(
       content_text: storedText,
       media_url: mediaUrl || null,
       template_name: templateName || null,
+      // Only set for the public API, to tell its messages from a person's.
+      ...(chargeSource.source === 'api' && { sender_id: chargeSource.sourceRef ?? null }),
       interactive_payload:
         messageType === 'interactive' ? interactivePayload : null,
       message_id: waMessageId,
@@ -749,6 +751,10 @@ async function sendSocialInConversation(
       content_type: messageType,
       content_text: storedText,
       media_url: mediaUrl || null,
+      // Same as the WhatsApp branch: only set for the public API.
+      ...(params.chargeSource?.source === 'api' && {
+        sender_id: params.chargeSource.sourceRef ?? null,
+      }),
       interactive_payload:
         messageType === 'interactive' ? interactivePayload : null,
       message_id: socialMessageId,

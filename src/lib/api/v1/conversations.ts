@@ -37,6 +37,8 @@ export interface ApiMessage {
   conversation_id: string;
   direction: 'inbound' | 'outbound';
   sender_type: string;
+  /** Sent through this API, not by a person in the inbox. */
+  sent_via_api: boolean;
   content_type: string;
   content_text: string | null;
   media_url: string | null;
@@ -90,6 +92,7 @@ export function serializeMessage(m: Message): ApiMessage {
     // `customer` = inbound (from the contact); anything else is outbound.
     direction: m.sender_type === 'customer' ? 'inbound' : 'outbound',
     sender_type: m.sender_type,
+    sent_via_api: !!m.sender_id,
     content_type: m.content_type,
     content_text: m.content_text ?? null,
     media_url: m.media_url ?? null,

@@ -272,7 +272,8 @@ export interface Message {
   id: string;
   conversation_id: string;
   sender_type: SenderType;
-  sender_id?: string;
+  /** The API key that sent it; unset for messages from anywhere else. */
+  sender_id?: string | null;
   content_type: ContentType;
   content_text?: string;
   media_url?: string;
