@@ -78,6 +78,63 @@ may be reworded.
 | 404    | `not_found`    | No such resource                                 |
 | 500    | `internal`     | Server error                                     |
 
+## Phone numbers
+
+Always send the **full number with country code**: `+919876543210`,
+`919876543210` and `+91 98765-43210` all work and mean the same.
+
+Every digit has to match, so a request never reaches someone whose number
+merely ends the same way. If you leave the country code out and a contact has
+that number with one, nothing is sent and you get `country_code_missing` (400);
+`/chatbots/{id}/trigger` answers `contact_not_found` (404), `/typing` answers
+`unknown_contact`, and a broadcast counts the recipient as `rejected`. If your
+other system stores local numbers, add the country code before calling.
+
+A contact that was *saved* in wacrm without a country code is still found by
+the full number.
+
+## Safe retries (`Idempotency-Key`)
+
+Automation tools repeat a request when the connection drops or times out,
+even if the first one worked. To never send twice, add a header that names the
+action, such as the record id plus the step:
+
+```bash
+-H "Idempotency-Key: deal-48213-payment-reminder"
+```
+
+Supported by `POST /api/v1/messages`, `POST /api/v1/chatbots/{id}/trigger` and
+`POST /api/v1/broadcasts`. Without the header nothing changes. The key is 1 to
+255 characters without spaces, belongs to your API key, and is remembered for
+24 hours.
+
+| Repeating a request with the same key | You get |
+| --- | --- |
+| The first one succeeded | The same response again, with `Idempotency-Replayed: true` |
+| The first one failed with a 4xx | It runs again, because nothing was done |
+| The first one failed with a 5xx | The same error again, because a message may have gone out. Check the chat, then use a new key |
+| The first one hasn't finished | `idempotency_in_progress` (409). Retry after a few seconds; if it stays, the server stopped halfway, so check the chat |
+| The body or endpoint is different | `idempotency_key_reused` (422) |
+
+`idempotency_unavailable` (503) means the key could not be checked and nothing
+was done. If it persists, migration `070_api_idempotency.sql` is missing.
+
+## Connecting Zoho Flow, Bigin and other tools
+
+Any tool that can send an HTTP request (webhook) with custom headers works:
+
+1. Create **one API key per tool**, with only the scopes it needs, so you can
+   revoke one without breaking the others.
+2. Send `Authorization: Bearer <key>`, `Content-Type: application/json` and an
+   `Idempotency-Key` built from the record and step.
+3. Send phone numbers with their country code.
+4. Repeat only on `429` (wait for `Retry-After`), `503` and connection errors,
+   always with the same `Idempotency-Key`. Other errors need a change first.
+
+To start a chatbot for someone who hasn't written in the last 24 hours, send a
+template first and start the chatbot when the `message.received`
+[webhook](#webhooks) reports their reply.
+
 ## Rate limits
 
 Requests are limited **per key**: **120 requests per minute**. On a
@@ -170,8 +227,12 @@ Response (201):
 ```
 
 Domain error codes beyond the table above: `whatsapp_not_configured`
-(400), `meta_error` (502 — the request reached Meta and it rejected the
+(400), `country_code_missing` (400, see [Phone numbers](#phone-numbers)), `meta_error` (502 — the request reached Meta and it rejected the
 send), `template_malformed` (500).
+
+Template messages sent here are listed in the CRM under **Broadcasts → API
+sends** with their status, failure reason and API key, including requests
+refused with one of the errors above. Other message types are not.
 
 ### `POST /api/v1/typing`
 
@@ -414,7 +475,7 @@ All under scope `webhooks:manage`.
 - `POST /api/v1/webhooks` — register `{ "url": "https://…", "events": ["message.received"] }`. `url` must be `https://`. **The response includes `secret` exactly once** — store it to verify signatures; wacrm keeps only an encrypted copy.
 - `GET /api/v1/webhooks` — list your endpoints (never returns the secret).
 - `GET /api/v1/webhooks/{id}` — read one.
-- `PATCH /api/v1/webhooks/{id}` — update `url`, `events`, or `is_active` (re-enabling clears the failure counter).
+- `PATCH /api/v1/webhooks/{id}` — update `url`, `events`, or `is_active` (re-enabling clears the failure counter and `paused_reason`).
 - `DELETE /api/v1/webhooks/{id}` — remove one.
 
 ```bash
@@ -440,12 +501,17 @@ delivery uuid you can dedupe on, and `data` varies by `event`:
 }
 ```
 
+Every event whose `data` has a `phone` also has `phone_e164`, the same number
+with a leading `+` (`"+917305504500"`). Use it for CRMs that store numbers that
+way, such as Zoho Bigin. It is `null` when the customer hides the number or its
+country code may be missing. Both forms work as `to` in this API.
+
 `data` by event:
 
 ```jsonc
 // message.received
 { "conversation_id": "…", "contact_id": "…", "whatsapp_message_id": "wamid.…", "content_type": "text", "text": "Hi 👋",
-  "phone": "917305504500", "user_id": "IN.1199669462526114", "username": "dinesh" }
+  "phone": "917305504500", "phone_e164": "+917305504500", "user_id": "IN.1199669462526114", "username": "dinesh" }
 // phone is "" when the customer hides it and it was never known: reply to
 // user_id. user_id and username are null when WhatsApp did not send them.
 // order.received — a cart sent from a product catalog. Fires in addition
@@ -459,7 +525,7 @@ delivery uuid you can dedupe on, and `data` varies by `event`:
 // named once by an admin; until then `name` is null.
 {
   "conversation_id": "…", "contact_id": "…", "whatsapp_message_id": "wamid.…",
-  "phone": "+917305504500", "wa_id": "917305504500",
+  "phone": "+917305504500", "phone_e164": "+917305504500", "wa_id": "917305504500",
   "sender_name": "Dinesh", "contact_name": "Dinesh S",
   "timestamp": "2026-08-27T04:17:00.000Z",
   "catalog_id": "…", "note": null,
@@ -490,17 +556,34 @@ const ok = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(v1));
 
 ### Delivery semantics
 
-Delivery is **best-effort**: a single attempt per event with a short
-timeout, and **redirects are not followed**. `message.status_updated`
-covers messages wacrm stores (inbox + API sends), not broadcast-only
-sends, and — because providers re-send and re-order status callbacks —
-the same status may arrive more than once or out of order; **dedupe on
-`id` and don't assume ordering**. Each consecutive failure increments
-`failure_count`; after enough consecutive failures the endpoint is
-auto-disabled (`is_active: false`) — re-enable it with `PATCH` (which
-resets the counter). Durable retry-with-backoff (a delivery queue) is a
-future enhancement; today, treat missed deliveries as possible and
-reconcile with the read endpoints when it matters.
+An event reaches your endpoint **at least once**. Answer with any `2xx`
+within 5 seconds; do slow work afterwards. Redirects are not followed.
+
+- **Retries.** Anything else (an error, a redirect, no answer) is tried again
+  after about 1, 5, 15 and 30 minutes, then 1, 2, 4, 4, 6 and 6 hours: 11
+  attempts in about 24 hours. Retries run in `/api/automations/cron`, so that
+  must be scheduled every minute.
+- **Duplicates.** If your endpoint got an event but answered too late, it gets
+  it again. The body, including `id`, is the same every time: **skip an `id`
+  you have already handled**.
+- **Order is not guaranteed.** Status updates in particular can arrive twice or
+  out of order.
+- **Pausing.** An endpoint is paused at once when it answers `410 Gone` (the
+  address no longer exists), or when nothing got through for 24 hours. Admins
+  get a notification, `is_active` becomes `false` and `paused_reason` is `gone`
+  or `failing`. Events that happen meanwhile are saved for 30 days.
+- **Resuming.** Fix the `url` if needed and set `is_active: true` (`PATCH`, or
+  the switch in the dashboard). Then use **Resend** in *Settings → Webhooks* to
+  send what was missed. An endpoint a person switched off saves nothing.
+
+*Settings → Webhooks → Logs* shows each event with its status, retries and
+payload. Events stay listed for a year; the payload is kept, and can be resent,
+for 30 days. **Send test event** sends
+made-up data with the real fields and `"test": true` next to `event`, which is
+handy for mapping fields in Zoho Flow.
+
+**Migration required:** `supabase/migrations/071_webhook_deliveries.sql` and
+`073_webhook_log_one_year.sql`.
 
 **Target restrictions (SSRF).** The `url` must be `https://` and must
 resolve to a public address — requests to `localhost`, private/RFC1918
@@ -512,5 +595,4 @@ internal targets are refused at delivery time.
 The public API now covers messaging, contacts, conversations,
 broadcasts, and outbound webhooks — the full scope of
 [#245](https://github.com/ArnasDon/wacrm/issues/245). Future ideas
-(deals/pipelines, templates, flows, a delivery queue for webhooks) are
-not yet scheduled.
+(deals/pipelines, templates, flows) are not yet scheduled.

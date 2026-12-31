@@ -18,6 +18,21 @@ export function normalizePhone(phone: string): string {
 }
 
 /**
+ * Add India's country code to a number typed or imported without one:
+ * "98765 43210" and "098765 43210" become "919876543210". Without it the same
+ * person ends up as two contacts, because WhatsApp always reports the full
+ * number. Everything else is returned as given: a leading "+" or "00" means
+ * the number is complete, and ten digits starting with 65 may be a Singapore
+ * number.
+ */
+export function addCountryCode(phone: string): string {
+  const given = phone.trim()
+  if (/^(\+|00)/.test(given)) return given
+  const local = normalizePhone(given).replace(/^0/, '')
+  return /^(?!65)[6-9]\d{9}$/.test(local) ? `91${local}` : given
+}
+
+/**
  * Compare two phone numbers accounting for trunk prefix differences.
  * e.g. "370063949836" (with trunk 0) matches "37063949836" (without trunk 0)
  * by comparing the last 8 digits.

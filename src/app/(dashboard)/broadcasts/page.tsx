@@ -18,6 +18,9 @@ import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { getBroadcastStatus } from '@/lib/broadcast-status';
 import { useTranslations } from 'next-intl';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ApiSends } from '@/components/broadcasts/api-sends';
+import { useSenders } from '@/hooks/use-senders';
 
 /**
  * Poll cadence while any broadcast is sending. Kept modest so we don't
@@ -62,6 +65,7 @@ export default function BroadcastsPage() {
   const t = useTranslations('Broadcasts.page');
   const tStatus = useTranslations('Broadcasts.status');
   const canCreate = useCan('send-messages');
+  const { senderOf } = useSenders();
   const [broadcasts, setBroadcasts] = useState<Broadcast[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -198,105 +202,120 @@ export default function BroadcastsPage() {
         </GatedButton>
       </div>
 
-      {broadcasts.length === 0 ? (
-        <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-border bg-card">
-          <Radio className="mb-3 h-10 w-10 text-muted-foreground" />
-          <p className="text-sm font-medium text-foreground">{t('noBroadcastsYet')}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t('createFirst')}
-          </p>
-          <GatedButton
-            canAct={canCreate}
-            gateReason="create broadcasts"
-            onClick={() => router.push('/broadcasts/new')}
-            className="mt-4 bg-primary text-primary-foreground hover:bg-primary/90"
-          >
-            <Plus className="h-4 w-4" />
-            {t('newBroadcast')}
-          </GatedButton>
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow className="border-border hover:bg-transparent">
-                <TableHead className="text-muted-foreground">{t('table.name')}</TableHead>
-                <TableHead className="hidden text-muted-foreground md:table-cell">{t('table.template')}</TableHead>
-                <TableHead className="hidden text-right text-muted-foreground sm:table-cell">
-                  {t('table.recipients')}
-                </TableHead>
-                <TableHead className="hidden text-muted-foreground lg:table-cell">{t('table.delivery')}</TableHead>
-                <TableHead className="hidden text-muted-foreground lg:table-cell">{t('table.read')}</TableHead>
-                <TableHead className="text-muted-foreground">{t('table.status')}</TableHead>
-                <TableHead className="hidden text-muted-foreground sm:table-cell">{t('table.date')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {broadcasts.map((broadcast) => {
-                const status = getBroadcastStatus(broadcast.status);
-                return (
-                  <TableRow
-                    key={broadcast.id}
-                    className="cursor-pointer border-border hover:bg-muted/50"
-                    onClick={() =>
-                      router.push(
-                        // Drafts resume straight into the wizard;
-                        // everything else opens the detail page.
-                        broadcast.status === 'draft'
-                          ? `/broadcasts/new?draft=${broadcast.id}`
-                          : `/broadcasts/${broadcast.id}`,
-                      )
-                    }
-                  >
-                    <TableCell className="font-medium text-foreground">
-                      {broadcast.name}
-                    </TableCell>
-                    <TableCell className="hidden text-muted-foreground md:table-cell">
-                      {broadcast.template_name}
-                    </TableCell>
-                    <TableCell className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
-                      {broadcast.total_recipients}
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell">
-                      <RateCell
-                        value={broadcast.delivered_count}
-                        total={broadcast.total_recipients}
-                        color="bg-primary"
-                      />
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell">
-                      <RateCell
-                        value={broadcast.read_count}
-                        total={broadcast.total_recipients}
-                        color="bg-blue-500"
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${status.classes}`}
-                      >
-                        {status.pulse && (
-                          <span className="relative flex h-1.5 w-1.5">
-                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-yellow-400 opacity-75" />
-                            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-yellow-400" />
-                          </span>
-                        )}
-                        {tStatus(status.label)}
-                      </span>
-                    </TableCell>
-                    <TableCell className="hidden text-muted-foreground sm:table-cell">
-                      {/* A scheduled campaign's date is when it sends, not when it was created. */}
-                      {broadcast.scheduled_at
-                        ? new Date(broadcast.scheduled_at).toLocaleString()
-                        : new Date(broadcast.created_at).toLocaleDateString()}
-                    </TableCell>
+      <Tabs defaultValue="campaigns">
+        <TabsList>
+          <TabsTrigger value="campaigns">{t('tabCampaigns')}</TabsTrigger>
+          <TabsTrigger value="api">{t('tabApi')}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="campaigns" className="mt-2">
+          {broadcasts.length === 0 ? (
+            <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-border bg-card">
+              <Radio className="mb-3 h-10 w-10 text-muted-foreground" />
+              <p className="text-sm font-medium text-foreground">{t('noBroadcastsYet')}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t('createFirst')}
+              </p>
+              <GatedButton
+                canAct={canCreate}
+                gateReason="create broadcasts"
+                onClick={() => router.push('/broadcasts/new')}
+                className="mt-4 bg-primary text-primary-foreground hover:bg-primary/90"
+              >
+                <Plus className="h-4 w-4" />
+                {t('newBroadcast')}
+              </GatedButton>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-border bg-card">
+              <Table>
+                <TableHeader>
+                  <TableRow className="border-border hover:bg-transparent">
+                    <TableHead className="text-muted-foreground">{t('table.name')}</TableHead>
+                    <TableHead className="hidden text-muted-foreground md:table-cell">{t('table.template')}</TableHead>
+                    <TableHead className="hidden text-right text-muted-foreground sm:table-cell">
+                      {t('table.recipients')}
+                    </TableHead>
+                    <TableHead className="hidden text-muted-foreground lg:table-cell">{t('table.delivery')}</TableHead>
+                    <TableHead className="hidden text-muted-foreground lg:table-cell">{t('table.read')}</TableHead>
+                    <TableHead className="text-muted-foreground">{t('table.status')}</TableHead>
+                    <TableHead className="hidden text-muted-foreground md:table-cell">{t('table.sentBy')}</TableHead>
+                    <TableHead className="hidden text-muted-foreground sm:table-cell">{t('table.date')}</TableHead>
                   </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+                </TableHeader>
+                <TableBody>
+                  {broadcasts.map((broadcast) => {
+                    const status = getBroadcastStatus(broadcast.status);
+                    return (
+                      <TableRow
+                        key={broadcast.id}
+                        className="cursor-pointer border-border hover:bg-muted/50"
+                        onClick={() =>
+                          router.push(
+                            // Drafts resume straight into the wizard;
+                            // everything else opens the detail page.
+                            broadcast.status === 'draft'
+                              ? `/broadcasts/new?draft=${broadcast.id}`
+                              : `/broadcasts/${broadcast.id}`,
+                          )
+                        }
+                      >
+                        <TableCell className="font-medium text-foreground">
+                          {broadcast.name}
+                        </TableCell>
+                        <TableCell className="hidden text-muted-foreground md:table-cell">
+                          {broadcast.template_name}
+                        </TableCell>
+                        <TableCell className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
+                          {broadcast.total_recipients}
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          <RateCell
+                            value={broadcast.delivered_count}
+                            total={broadcast.total_recipients}
+                            color="bg-primary"
+                          />
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          <RateCell
+                            value={broadcast.read_count}
+                            total={broadcast.total_recipients}
+                            color="bg-blue-500"
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${status.classes}`}
+                          >
+                            {status.pulse && (
+                              <span className="relative flex h-1.5 w-1.5">
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-yellow-400 opacity-75" />
+                                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-yellow-400" />
+                              </span>
+                            )}
+                            {tStatus(status.label)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="hidden text-muted-foreground md:table-cell">
+                          {senderOf(broadcast) ?? '-'}
+                        </TableCell>
+                        <TableCell className="hidden text-muted-foreground sm:table-cell">
+                          {/* A scheduled campaign's date is when it sends, not when it was created. */}
+                          {broadcast.scheduled_at
+                            ? new Date(broadcast.scheduled_at).toLocaleString()
+                            : new Date(broadcast.created_at).toLocaleDateString()}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </TabsContent>
+        <TabsContent value="api" className="mt-2">
+          <ApiSends />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

@@ -42,6 +42,7 @@ import {
   getRecipientStatus,
 } from '@/lib/broadcast-status';
 import { useTranslations } from 'next-intl';
+import { useSenders } from '@/hooks/use-senders';
 import { toCsv, downloadBlob } from '@/lib/csv';
 
 interface StatCardProps {
@@ -137,6 +138,7 @@ export default function BroadcastDetailPage() {
   const t = useTranslations('Broadcasts.detail');
   const tStatus = useTranslations('Broadcasts.status');
   const broadcastId = params.id as string;
+  const { senderOf } = useSenders();
 
   const [broadcast, setBroadcast] = useState<Broadcast | null>(null);
   const [recipients, setRecipients] = useState<BroadcastRecipient[]>([]);
@@ -225,15 +227,17 @@ export default function BroadcastDetailPage() {
     const header = [
       t('table.contact'),
       t('table.phone'),
+      t('table.bsuid'),
       t('table.status'),
       t('table.sent'),
       t('table.delivered'),
       t('table.read'),
-      t('table.error'),
+      t('table.failureReason'),
     ];
     const rows = recipients.map((r) => [
       r.contact?.name ?? '',
       r.contact?.phone ?? '',
+      r.contact?.wa_user_id ?? '',
       r.status,
       r.sent_at ?? '',
       r.delivered_at ?? '',
@@ -409,6 +413,7 @@ export default function BroadcastDetailPage() {
   }
 
   const status = getBroadcastStatus(broadcast.status);
+  const sender = senderOf(broadcast);
 
   const funnelSteps: FunnelStep[] = [
     { label: t('stats.sent'), value: broadcast.sent_count, color: 'bg-primary' },
@@ -445,6 +450,12 @@ export default function BroadcastDetailPage() {
               <span>
                 {t('createdAt', { date: new Date(broadcast.created_at).toLocaleDateString() })}
               </span>
+              {sender && (
+                <>
+                  <span>-</span>
+                  <span>{t('sentBy', { name: sender })}</span>
+                </>
+              )}
               {broadcast.status === 'scheduled' && broadcast.scheduled_at && (
                 <>
                   <span>-</span>
@@ -698,11 +709,12 @@ export default function BroadcastDetailPage() {
                 <TableRow className="border-border hover:bg-transparent">
                   <TableHead className="text-muted-foreground">{t('table.contact')}</TableHead>
                   <TableHead className="text-muted-foreground">{t('table.phone')}</TableHead>
+                  <TableHead className="text-muted-foreground">{t('table.bsuid')}</TableHead>
                   <TableHead className="text-muted-foreground">{t('table.status')}</TableHead>
+                  <TableHead className="text-muted-foreground">{t('table.failureReason')}</TableHead>
                   <TableHead className="text-muted-foreground">{t('table.sent')}</TableHead>
                   <TableHead className="text-muted-foreground">{t('table.delivered')}</TableHead>
                   <TableHead className="text-muted-foreground">{t('table.read')}</TableHead>
-                  <TableHead className="text-muted-foreground">{t('table.error')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -714,7 +726,10 @@ export default function BroadcastDetailPage() {
                         {recipient.contact?.name ?? 'Unknown'}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
-                        {recipient.contact?.phone ?? '-'}
+                        {recipient.contact?.phone || '-'}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {recipient.contact?.wa_user_id || '-'}
                       </TableCell>
                       <TableCell>
                         <span
@@ -722,6 +737,15 @@ export default function BroadcastDetailPage() {
                         >
                           {tStatus(rStatus.label)}
                         </span>
+                      </TableCell>
+                      <TableCell className="text-xs whitespace-normal">
+                        {recipient.error_message ? (
+                          <p className="min-w-56 text-red-500">
+                            {recipient.error_message}
+                          </p>
+                        ) : (
+                          '-'
+                        )}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         {recipient.sent_at
@@ -737,9 +761,6 @@ export default function BroadcastDetailPage() {
                         {recipient.read_at
                           ? new Date(recipient.read_at).toLocaleString()
                           : '-'}
-                      </TableCell>
-                      <TableCell className="max-w-xs truncate text-xs text-red-400">
-                        {recipient.error_message ?? '-'}
                       </TableCell>
                     </TableRow>
                   );

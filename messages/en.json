@@ -436,7 +436,7 @@
       "namePlaceholder": "Jane Doe",
       "phoneLabel": "Phone Number",
       "phonePlaceholder": "+1234567890",
-      "phoneHint": "Include country code, e.g. +1 for US",
+      "phoneHint": "Include the country code, e.g. +1 for US. 10-digit Indian mobile numbers get 91 added.",
       "emailLabel": "Email",
       "emailPlaceholder": "jane@example.com",
       "companyLabel": "Company",
@@ -541,7 +541,7 @@
     },
     "importModal": {
       "title": "Import Contacts",
-      "desc": "Upload a CSV with a required <phoneCode>phone</phoneCode> column. Optional: <nameCode>name</nameCode>, <emailCode>email</emailCode>, <companyCode>company</companyCode>, <tagsCode>tags</tagsCode> (comma-separated; quote multi-tag cells), <allowCampaignCode>allow_campaign</allowCampaignCode> (true/false; blank = true).",
+      "desc": "Upload a CSV with a required <phoneCode>phone</phoneCode> column. Optional: <nameCode>name</nameCode>, <emailCode>email</emailCode>, <companyCode>company</companyCode>, <tagsCode>tags</tagsCode> (comma-separated; quote multi-tag cells), <allowCampaignCode>allow_campaign</allowCampaignCode> (true/false; blank = true). 10-digit Indian mobile numbers get 91 added; write other countries' numbers with +.",
       "uploadDropzone": "Click to choose a CSV file",
       "uploadHint": ".csv up to your browser limit",
       "rowsReady": "{count} row ready",
@@ -728,10 +728,13 @@
         "delivery": "Delivery",
         "read": "Read",
         "status": "Status",
-        "date": "Date"
+        "date": "Date",
+        "sentBy": "Sent by"
       },
       "errorLoad": "Failed to load broadcasts",
-      "retry": "Retry"
+      "retry": "Retry",
+      "tabCampaigns": "Campaigns",
+      "tabApi": "API sends"
     },
     "status": {
       "draft": "Draft",
@@ -772,7 +775,8 @@
         "sent": "Sent",
         "delivered": "Delivered",
         "read": "Read",
-        "error": "Error"
+        "bsuid": "BSUID",
+        "failureReason": "Failure reason"
       },
       "stats": {
         "totalRecipients": "Total Recipients",
@@ -794,7 +798,8 @@
       "toastStopFailed": "Couldn't stop the broadcast: {error}",
       "toastStillStopping": "This broadcast is still stopping. Try again in a few seconds.",
       "sendingProgress": "Sending {done} of {total}",
-      "sendingHint": "Sending runs on the server — you can close this page."
+      "sendingHint": "Sending runs on the server — you can close this page.",
+      "sentBy": "Sent by {name}"
     },
     "new": {
       "title": "New Broadcast",
@@ -934,6 +939,26 @@
         "progressDesc": "Processing {current} of {total} recipients...",
         "toastFailedPreview": "Failed to load preview data"
       }
+    },
+    "apiSends": {
+      "contact": "Contact",
+      "phone": "Phone",
+      "bsuid": "BSUID",
+      "template": "Template",
+      "status": "Status",
+      "failureReason": "Failure reason",
+      "sentBy": "Sent by",
+      "time": "Time",
+      "allStatuses": "All statuses",
+      "allKeys": "All API keys",
+      "refresh": "Refresh",
+      "loadMore": "Load more",
+      "showMessage": "Show the message",
+      "noReason": "No reason given",
+      "loadFailed": "Couldn't load API sends. Try refreshing.",
+      "empty": "Template messages sent through the API appear here.",
+      "noMatch": "No API sends match these filters.",
+      "retention": "Kept for 360 days."
     }
   },
   "Automations": {
@@ -2517,7 +2542,6 @@
       "lastDelivery": "last delivery {date}",
       "neverDelivered": "no deliveries yet",
       "failing": "{count, plural, one {# consecutive delivery failure} other {# consecutive delivery failures}}",
-      "autoDisabled": "Auto-disabled after repeated delivery failures — fix the endpoint, then re-enable it.",
       "toggleAria": "Enable or disable webhook",
       "edit": "Edit",
       "delete": "Delete",
@@ -2568,7 +2592,77 @@
       "createWebhook": "Create webhook",
       "saveChanges": "Save changes",
       "createSuccess": "Webhook created",
-      "networkError": "Could not reach the server"
+      "networkError": "Could not reach the server",
+      "tabEndpoints": "Webhooks",
+      "tabLogs": "Logs",
+      "statusPaused": "Defective",
+      "pausedGone": "Paused: this address no longer exists (410). New events are being saved. Edit the webhook with a working URL, then press Resend.",
+      "pausedFailing": "Paused: nothing got through for 24 hours. New events are being saved. Fix the receiving system, switch the webhook on, then press Resend.",
+      "sendTest": "Send test event",
+      "testHint": "Sends made-up data marked \"test\": true",
+      "testOk": "Test event received ({status})",
+      "testRefused": "The endpoint answered with error {status}",
+      "testGone": "This address no longer exists (410). Check the URL.",
+      "testFailed": "Could not send the test event",
+      "resendAll": "{count, plural, one {Resend # event} other {Resend # events}}",
+      "resendWhenOn": "Switch the webhook on first",
+      "resent": "{count, plural, =0 {Nothing to resend} one {Resending # event} other {Resending # events}}",
+      "resendFailed": "Could not resend",
+      "logs": {
+        "endpoint": "Endpoint",
+        "allEndpoints": "All webhooks",
+        "event": "Event",
+        "allEvents": "All events",
+        "period": "Period",
+        "days": "{count, plural, one {Last 24 hours} other {Last # days}}",
+        "custom": "Custom dates",
+        "from": "From date",
+        "to": "To date",
+        "time": "Time",
+        "status": "Status",
+        "retries": "Retries",
+        "filter": {
+          "all": "All",
+          "delivered": "Successful",
+          "failed": "Failed",
+          "pending": "Retrying"
+        },
+        "refresh": "Refresh",
+        "loadMore": "Load more",
+        "loadFailed": "Failed to load the log",
+        "empty": "No events match these filters.",
+        "test": "Test",
+        "resend": "Resend",
+        "copy": "Copy",
+        "copied": "Payload copied",
+        "copyFailed": "Copy failed. Select the text and copy it yourself.",
+        "delivered": "Sent",
+        "failed": "Failed",
+        "pending": "Sending",
+        "held": "Saved",
+        "deliveredHint": "The endpoint received this event.",
+        "expiredHint": "What was sent is removed after 30 days, so this event can no longer be resent.",
+        "heldHint": "This happened while the webhook was paused. Switch the webhook on, then resend it.",
+        "sendingHint": "Being sent now.",
+        "retryingHint": "Did not arrive. Next try: {time}.",
+        "failedHint": "The endpoint kept answering with an error. Fix it, then resend.",
+        "goneHint": "The address no longer exists. Edit the webhook with a working URL, then resend.",
+        "errors": {
+          "timeout": "Timeout",
+          "connection": "No connection",
+          "blocked_url": "Blocked URL",
+          "secret": "Key error",
+          "switched_off": "Not sent"
+        },
+        "errorHints": {
+          "timeout": "The endpoint took too long to answer.",
+          "connection": "Could not connect to the endpoint. Check the URL and that the server is running.",
+          "blocked_url": "This address can't be reached from the internet. Check the URL.",
+          "secret": "The signing key can't be read. Delete this webhook and add it again.",
+          "switched_off": "The webhook was switched off before this event arrived."
+        },
+        "retention": "Failed events are tried again for about 24 hours. Events stay here for 1 year; what was sent can be viewed and resent for 30 days."
+      }
     },
     "catalogProducts": {
       "title": "Catalog products",
@@ -2637,7 +2731,34 @@
       "newKeyTitle": "New API key",
       "newKeyDesc": "Name it after the integration that will use it, and grant only the scopes it needs.",
       "done": "Done",
-      "networkError": "Could not reach the server"
+      "networkError": "Could not reach the server",
+      "chatbotGuide": {
+        "title": "Start a chatbot with the API",
+        "description": "Start any active chatbot in a contact's WhatsApp chat from your own app or website.",
+        "stepKey": "Create an API key above with the <code>messages:send</code> scope. Keep it on your server, never in a web page or mobile app.",
+        "stepChatbot": "Choose the chatbot below. Its ID is filled into the request for you.",
+        "stepSend": "Copy the request, then replace <code>YOUR_API_KEY</code> and the phone number.",
+        "chatbotLabel": "Chatbot",
+        "noActive": "No active chatbots to choose from. Activate one, then replace <code>CHATBOT_ID</code> in the request with its ID.",
+        "requestLabel": "Request",
+        "fieldTo": "<code>to</code>: the contact's full WhatsApp number with country code, such as <code>+919876543210</code>.",
+        "fieldReplace": "<code>replace_running</code>: optional. Set it to <code>true</code> to stop a chatbot the contact is already in and start this one instead.",
+        "fieldRetry": "<code>Idempotency-Key</code>: optional header for tools that retry, such as Zoho Flow. Send a different value for each action, and a repeated request won't start the chatbot twice.",
+        "windowNote": "The contact must have messaged you on WhatsApp in the last 24 hours. If not, send a template with <code>POST /api/v1/messages</code> and start the chatbot after they reply.",
+        "responseLabel": "Response (201)",
+        "errorsLabel": "Errors",
+        "listLabel": "List active chatbots and their IDs",
+        "copied": "Request copied",
+        "errors": {
+          "unauthorized": "The API key is missing, wrong, revoked or expired.",
+          "forbidden": "The key doesn't have the <code>messages:send</code> scope.",
+          "contact_not_found": "No contact has this number. Check the country code. New customers need to message you first.",
+          "chatbot_not_active": "Activate the chatbot first.",
+          "session_expired": "The contact hasn't messaged you in the last 24 hours. Send a template instead.",
+          "chatbot_running": "The contact is already in a chatbot. Set <code>replace_running</code> to <code>true</code> to replace it.",
+          "chatbot_failed": "The chatbot started but stopped with an error. Check the chat before trying again, as some messages may have been sent."
+        }
+      }
     },
     "deals": {
       "title": "Deals & currency",

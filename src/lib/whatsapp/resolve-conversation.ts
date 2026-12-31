@@ -7,8 +7,7 @@
 // phone, it finds-or-creates the contact and its conversation so the
 // shared `sendMessageToConversation` core can run unchanged.
 //
-// It deliberately reuses the exact find-or-create logic the inbound
-// webhook uses (the `findExistingContact` dedupe helper, the
+// It follows the conventions of the inbound webhook (the
 // one-conversation-per-(account, contact) convention, the
 // account_id-tenancy / user_id-audit split) so a contact created via
 // the API is indistinguishable from one created by an inbound message.
@@ -20,12 +19,16 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { isUniqueViolation } from '@/lib/contacts/dedupe';
+import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
 import { findContactByRecipient } from '@/lib/contacts/whatsapp-identity';
 import { sanitizePhoneForMeta, isValidE164 } from '@/lib/whatsapp/phone-utils';
 import { isBsuid } from '@/lib/whatsapp/recipient';
 import { SendMessageError } from '@/lib/whatsapp/send-message';
-import { resolveAuditUserId, ContactError } from '@/lib/api/v1/contacts';
+import {
+  COUNTRY_CODE_MISSING,
+  ContactError,
+  resolveAuditUserId,
+} from '@/lib/api/v1/contacts';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
 
 export interface ResolvedConversation {
@@ -41,12 +44,17 @@ export interface ResolvedConversation {
  * `accountId`. Throws `SendMessageError` (shared with the send core,
  * so the route maps one error family) on a bad phone, a missing
  * WhatsApp config, or a DB failure.
+ *
+ * Every digit of the number has to match, so a message never goes to someone
+ * whose number merely ends alike. `looseMatch` compares the last 8 digits
+ * instead, for sources that often leave out the country code (Shopify).
  */
 export async function resolveConversationByPhone(
   db: SupabaseClient,
   accountId: string,
   phone: string,
-  name?: string | null
+  name?: string | null,
+  { looseMatch = false }: { looseMatch?: boolean } = {}
 ): Promise<ResolvedConversation> {
   const userId = isBsuid(phone) ? phone : null;
   const sanitized = userId ?? sanitizePhoneForMeta(phone);
@@ -93,7 +101,28 @@ export async function resolveConversationByPhone(
   let contactId: string;
   let contactCreated = false;
 
-  const existing = await findContactByRecipient(db, accountId, sanitized);
+  const find = async () => {
+    if (looseMatch && !userId) {
+      return {
+        contact: await findExistingContact(db, accountId, sanitized),
+        missingCountryCode: false,
+      };
+    }
+    try {
+      return await findContactByRecipient(db, accountId, phone);
+    } catch (err) {
+      console.error('[resolve-conversation]', err);
+      throw new SendMessageError('db_error', 'Failed to look up contact', 500);
+    }
+  };
+  const { contact: existing, missingCountryCode } = await find();
+  if (missingCountryCode) {
+    throw new SendMessageError(
+      COUNTRY_CODE_MISSING.code,
+      COUNTRY_CODE_MISSING.message,
+      400
+    );
+  }
   if (existing) {
     contactId = existing.id;
     if (name && name !== existing.name) {
@@ -119,7 +148,7 @@ export async function resolveConversationByPhone(
       // Lost a race against a concurrent inbound/API create — the
       // unique index (migration 022) rejected the duplicate. Re-resolve.
       if (isUniqueViolation(createErr)) {
-        const raced = await findContactByRecipient(db, accountId, sanitized);
+        const { contact: raced } = await find();
         if (raced) {
           contactId = raced.id;
         } else {

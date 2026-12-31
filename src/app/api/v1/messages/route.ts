@@ -12,7 +12,7 @@
 //
 // Body:
 //   {
-//     "to": "+14155550123",                 // required, E.164
+//     "to": "+14155550123",                 // required, E.164 with country code
 //     "type": "text",                        // text|template|image|video|document|audio (default: text)
 //     "text": "Hello!",                      // text body, or media caption
 //     "media_url": "https://…/file.pdf",     // required for image/video/document/audio
@@ -31,12 +31,18 @@
 //     "name": "Jane Doe"                     // optional, names a newly-created contact
 //   }
 //
+// An `Idempotency-Key` header makes a retry safe.
+//
 // Response (201):
 //   { "data": { "message_id", "whatsapp_message_id", "conversation_id",
 //               "contact_id", "contact_created" } }
 // ============================================================
 
-import { requireApiKey } from '@/lib/auth/api-context';
+import type { NextResponse } from 'next/server';
+
+import { requireApiKey, type ApiKeyContext } from '@/lib/auth/api-context';
+import { withIdempotency } from '@/lib/api/v1/idempotency';
+import { recordApiSend, type ApiSend } from '@/lib/api/v1/api-sends';
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import { resolveConversationByPhone } from '@/lib/whatsapp/resolve-conversation';
 import {
@@ -53,7 +59,16 @@ import {
 export async function POST(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'messages:send');
+    return await withIdempotency(request, ctx, () => send(request, ctx));
+  } catch (err) {
+    return toApiErrorResponse(err);
+  }
+}
 
+async function send(request: Request, ctx: ApiKeyContext): Promise<NextResponse> {
+  // Template messages are listed under Broadcasts → API sends, refused or not.
+  let log: ApiSend | null = null;
+  try {
     const body = (await request.json().catch(() => null)) as Record<
       string,
       unknown
@@ -63,10 +78,6 @@ export async function POST(request: Request) {
     }
 
     const to = typeof body.to === 'string' ? body.to.trim() : '';
-    if (!to) {
-      return fail('bad_request', "'to' is required", 400);
-    }
-
     const type = typeof body.type === 'string' ? body.type : 'text';
 
     // `template.params` goes to the send core untouched — it accepts a
@@ -77,6 +88,16 @@ export async function POST(request: Request) {
         ? (body.template as Record<string, unknown>)
         : null;
     const templateMessageParams = template?.params;
+
+    if (type === 'template') {
+      log = {
+        templateName: typeof template?.name === 'string' ? template.name : null,
+        recipient: to || (typeof body.to === 'number' ? String(body.to) : null),
+      };
+    }
+    if (!to) {
+      throw new SendMessageError('bad_request', "'to' is required", 400);
+    }
 
     // Validate the message shape BEFORE resolveConversationByPhone
     // finds-or-creates a contact + conversation, so a bad payload 400s
@@ -119,6 +140,7 @@ export async function POST(request: Request) {
       to,
       typeof body.name === 'string' ? body.name : null
     );
+    if (log) log.contactId = resolved.contactId;
 
     const result = await sendMessageToConversation(
       ctx.supabase,
@@ -142,6 +164,8 @@ export async function POST(request: Request) {
       }
     );
 
+    if (log) await recordApiSend(ctx, { ...log, messageId: result.messageId });
+
     return ok(
       {
         message_id: result.messageId,
@@ -153,6 +177,15 @@ export async function POST(request: Request) {
       201
     );
   } catch (err) {
+    if (log) {
+      await recordApiSend(ctx, {
+        ...log,
+        error:
+          err instanceof SendMessageError
+            ? err.message
+            : 'Internal server error',
+      });
+    }
     if (err instanceof SendMessageError) {
       return fail(err.code, err.message, err.status);
     }

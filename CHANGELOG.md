@@ -11,6 +11,35 @@ and polish.
 
 ## [Unreleased]
 
+### Reliable webhooks and API integrations
+
+> **Migration required:** apply `supabase/migrations/070_api_idempotency.sql`,
+> `071_webhook_deliveries.sql`, `072_api_sends.sql` and
+> `073_webhook_log_one_year.sql` **before** deploying.
+> Webhook retries run inside the existing `/api/automations/cron`, which must
+> be called every minute; no new cron is needed.
+
+- **Webhook retries:** an event that doesn't arrive is tried again for about 24
+  hours. An address that no longer exists (HTTP 410), or one that fails for 24
+  hours, is paused; admins are notified and new events are saved for resending.
+- **Webhook logs** in *Settings → Webhooks*: status, retries and payload of
+  every event, with filters, **Resend** and **Send test event**. Events are
+  listed for a year, also by custom dates; their payload is kept for 30 days.
+- **API sends** in *Broadcasts*: every template message requested through the
+  API, with contact, phone, BSUID, template, status, failure reason and the API
+  key that sent it. Requests refused before reaching WhatsApp are listed too.
+- Campaigns show who sent them, and their recipients' BSUID.
+- Webhooks with a `phone` also carry `phone_e164` (`+917305504500`).
+- **Public API:** a phone number must match in full. Before, a contact whose
+  number merely ended in the same 8 digits could be reached. Send numbers with
+  their country code; see `docs/public-api.md`.
+- **Public API:** the `Idempotency-Key` header makes retries of messages,
+  chatbot triggers and broadcasts safe.
+- *Settings → API keys* explains how to start a chatbot through the API.
+- Contact form, contact import and campaign CSV: a 10-digit Indian mobile number
+  gets its country code (`9876543210` is saved as `919876543210`), so the same
+  person isn't saved twice.
+
 ### Comment automations (Instagram & Facebook comment → DM)
 
 > **Migration required:** apply `supabase/migrations/054_comment_automations.sql`.

@@ -216,6 +216,20 @@ describe('learning the id from delivery reports', () => {
   })
 })
 
+describe('delivery reports out of order', () => {
+  it.each([
+    [['sent', 'delivered', 'read'], 'read'],
+    [['read', 'delivered', 'sent'], 'read'],
+    [['failed', 'sent'], 'failed'],
+    [['delivered', 'failed'], 'delivered'],
+    [['delivered', 'something_new'], 'delivered'],
+  ])('%j ends as %s', async (reports, final) => {
+    messages().push({ id: 'm', message_id: 'wamid.x', status: 'sent' })
+    for (const status of reports) await deliver('messages', { statuses: [{ id: 'wamid.x', timestamp: now(), status }] })
+    expect(messages()[0].status).toBe(final)
+  })
+})
+
 describe('a changed phone number', () => {
   const system = (from: string | undefined, sys: Row) =>
     deliver('messages', { messages: [{ id: `wamid.${++n}`, from, timestamp: now(), type: 'system', system: sys }] })

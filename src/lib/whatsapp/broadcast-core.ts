@@ -28,7 +28,7 @@ import {
 } from '@/lib/whatsapp/phone-utils';
 import { isMessageTemplate } from '@/lib/whatsapp/template-row-guard';
 import type { MessageTemplate } from '@/types';
-import { findOrCreateContact } from '@/lib/api/v1/contacts';
+import { ContactError, findOrCreateContact } from '@/lib/api/v1/contacts';
 import { canReceiveCampaign } from '@/lib/contacts/campaign-consent';
 import { selectByChunks } from '@/lib/supabase/select-all';
 import {
@@ -62,6 +62,8 @@ export interface CreateBroadcastParams {
   templateName: string;
   templateLanguage?: string | null;
   recipients: BroadcastRecipientInput[];
+  /** The API key that asked for it, shown as "Sent by". */
+  apiKeyId?: string | null;
 }
 
 interface PlannedRecipient {
@@ -160,14 +162,25 @@ export async function createBroadcast(
   const resolved: { contactId: string; phone: string; params: string[] }[] = [];
   let rejected = 0;
   for (const r of recipients) {
-    const sanitized = sanitizePhoneForMeta(typeof r.to === 'string' ? r.to : '');
+    const given = typeof r.to === 'string' ? r.to : '';
+    const sanitized = sanitizePhoneForMeta(given);
     if (!isValidE164(sanitized)) {
       rejected++;
       continue;
     }
-    const { id } = await findOrCreateContact(db, accountId, auditUserId, {
-      phone: sanitized,
-    });
+    let id: string;
+    try {
+      ({ id } = await findOrCreateContact(db, accountId, auditUserId, {
+        phone: given,
+      }));
+    } catch (err) {
+      // E.g. no country code: this recipient's problem, not the broadcast's.
+      if (err instanceof ContactError && err.status === 400) {
+        rejected++;
+        continue;
+      }
+      throw err;
+    }
     resolved.push({
       contactId: id,
       phone: sanitized,
@@ -178,7 +191,7 @@ export async function createBroadcast(
   }
 
   // Collapse recipients that resolved to the SAME contact (the caller
-  // listed a phone twice, or two numbers fuzzy-matched to one contact).
+  // listed a phone twice, or with and without a "+").
   // Keep the first occurrence so the contact is messaged once and its
   // params aren't silently overwritten by a later duplicate — and so
   // the row↔params pairing below (keyed by contact_id) is unambiguous.
@@ -240,6 +253,7 @@ export async function createBroadcast(
     .insert({
       account_id: accountId,
       user_id: auditUserId,
+      api_key_id: params.apiKeyId ?? null,
       name: name || `API broadcast (${templateName})`,
       template_name: templateName,
       template_language: templateLanguage,

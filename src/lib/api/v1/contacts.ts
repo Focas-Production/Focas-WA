@@ -3,13 +3,13 @@
 //
 // Kept out of the route files so `GET/POST /api/v1/contacts` and
 // `GET/PATCH /api/v1/contacts/{id}` share one serializer, one
-// find-or-create (built on the same `findExistingContact` dedupe the
-// webhook and send path use), and one tag-sync routine.
+// find-or-create (built on the same `matchContactByPhone` the
+// send path uses), and one tag-sync routine.
 // ============================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
+import { isUniqueViolation, matchContactByPhone } from '@/lib/contacts/dedupe';
 import { resolveImportTagIds } from '@/lib/contacts/resolve-import-tags';
 import { addContactTagAndDispatch } from '@/lib/contacts/tag-events';
 import { sanitizePhoneForMeta, isValidE164 } from '@/lib/whatsapp/phone-utils';
@@ -43,10 +43,13 @@ export interface ApiContact {
 /** Thrown by the helpers below; routes map `.status`/`.message`. */
 export class ContactError extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  /** Machine code for the wire, when more specific than the status. */
+  readonly code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = 'ContactError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -110,6 +113,12 @@ export async function resolveAuditUserId(
   return owner;
 }
 
+export const COUNTRY_CODE_MISSING = {
+  code: 'country_code_missing',
+  message:
+    'This phone number has no country code. Send the full number, e.g. +14155550123.',
+} as const;
+
 export interface ContactInput {
   phone: string;
   name?: string | null;
@@ -121,10 +130,10 @@ export interface ContactInput {
 }
 
 /**
- * Find (by fuzzy phone match) or create a contact in `accountId`.
- * Returns the contact id and whether it was created. Reuses the shared
- * `findExistingContact` dedupe + unique-violation race backstop so an
- * API-created contact is indistinguishable from a webhook-created one.
+ * Find (by full phone number) or create a contact in `accountId`.
+ * Returns the contact id and whether it was created. Has a
+ * unique-violation race backstop. A number that only lacks its country code
+ * is refused: creating it would duplicate a contact that already exists.
  */
 export async function findOrCreateContact(
   db: SupabaseClient,
@@ -140,8 +149,19 @@ export async function findOrCreateContact(
     );
   }
 
-  const existing = await findExistingContact(db, accountId, sanitized);
+  const { contact: existing, missingCountryCode } = await matchContactByPhone(
+    db,
+    accountId,
+    input.phone
+  );
   if (existing) return { id: existing.id, created: false };
+  if (missingCountryCode) {
+    throw new ContactError(
+      COUNTRY_CODE_MISSING.message,
+      400,
+      COUNTRY_CODE_MISSING.code
+    );
+  }
 
   const { data: created, error } = await db
     .from('contacts')
@@ -163,7 +183,11 @@ export async function findOrCreateContact(
     // Lost a race against a concurrent create — the unique index
     // rejected the duplicate. Re-resolve to the winner.
     if (isUniqueViolation(error)) {
-      const raced = await findExistingContact(db, accountId, sanitized);
+      const { contact: raced } = await matchContactByPhone(
+        db,
+        accountId,
+        input.phone
+      );
       if (raced) return { id: raced.id, created: false };
     }
     console.error('[api/v1/contacts] create error:', error);

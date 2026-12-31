@@ -26,7 +26,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type { Contact } from '@/types';
 import { canReceiveCampaign } from '@/lib/contacts/campaign-consent';
-import { normalizePhone } from '@/lib/whatsapp/phone-utils';
+import { addCountryCode, normalizePhone } from '@/lib/whatsapp/phone-utils';
 import { isBsuid } from '@/lib/whatsapp/recipient';
 import type { VariableMapping } from '@/lib/whatsapp/variable-resolution';
 import { selectAll, selectByChunks } from '@/lib/supabase/select-all';
@@ -151,8 +151,9 @@ async function upsertCsvContacts(
 ): Promise<Contact[]> {
   const byNormalized = new Map<string, { phone: string; name?: string }>();
   for (const row of csvRows) {
-    const normalized = normalizePhone(row.phone ?? '');
-    if (normalized && !byNormalized.has(normalized)) byNormalized.set(normalized, row);
+    const phone = addCountryCode(row.phone ?? '');
+    const normalized = normalizePhone(phone);
+    if (normalized && !byNormalized.has(normalized)) byNormalized.set(normalized, { ...row, phone });
   }
   const normalizedPhones = [...byNormalized.keys()];
   if (normalizedPhones.length === 0) return [];

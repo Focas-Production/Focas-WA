@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { selectAll } from '@/lib/supabase/select-all';
+import { addCountryCode } from '@/lib/whatsapp/phone-utils';
 import { Contact, CustomField, Tag } from '@/types';
 import { Button } from '@/components/ui/button';
 import {
@@ -466,7 +467,7 @@ export function Step2SelectAudience({
         const seen = new Set<string>();
         const contacts: { phone: string; name?: string }[] = [];
         for (const row of dataRows) {
-          const phone = normalizeCsvPhone(row[phoneCol] ?? '');
+          const phone = addCountryCode(normalizeCsvPhone(row[phoneCol] ?? ''));
           if (!phone || seen.has(phone)) continue;
           seen.add(phone);
           const name =

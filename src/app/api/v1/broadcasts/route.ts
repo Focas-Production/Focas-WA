@@ -27,9 +27,10 @@
 // (`all_opted_out`) and nothing is created.
 // ============================================================
 
-import { after } from 'next/server';
+import { after, type NextResponse } from 'next/server';
 
-import { requireApiKey } from '@/lib/auth/api-context';
+import { requireApiKey, type ApiKeyContext } from '@/lib/auth/api-context';
+import { withIdempotency } from '@/lib/api/v1/idempotency';
 
 // The `after()` fan-out below sends to every recipient sequentially and
 // runs within this route's max duration (the same constraint the
@@ -51,7 +52,14 @@ import {
 export async function POST(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'broadcasts:send');
+    return await withIdempotency(request, ctx, () => launch(request, ctx));
+  } catch (err) {
+    return toApiErrorResponse(err);
+  }
+}
 
+async function launch(request: Request, ctx: ApiKeyContext): Promise<NextResponse> {
+  try {
     const body = (await request.json().catch(() => null)) as Record<
       string,
       unknown
@@ -69,6 +77,7 @@ export async function POST(request: Request) {
     const plan = await createBroadcast(ctx.supabase, ctx.accountId, auditUserId, {
       name: typeof body.name === 'string' ? body.name : null,
       templateName,
+      apiKeyId: ctx.keyId,
       templateLanguage:
         typeof body.template_language === 'string'
           ? body.template_language

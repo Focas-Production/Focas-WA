@@ -4,7 +4,7 @@ import { memoryDb } from '@/lib/test/memory-db'
 
 const h = vi.hoisted(() => ({ db: null as unknown, key: vi.fn(), contact: vi.fn(), trigger: vi.fn() }))
 vi.mock('@/lib/auth/api-context', () => ({ requireApiKey: h.key }))
-vi.mock('@/lib/contacts/dedupe', () => ({ findExistingContact: h.contact }))
+vi.mock('@/lib/contacts/whatsapp-identity', () => ({ findContactByRecipient: h.contact }))
 vi.mock('@/lib/flows/trigger', async () => {
   class TriggerError extends Error {
     constructor(readonly code: string, message: string, readonly status: number) { super(message) }
@@ -30,7 +30,7 @@ beforeEach(() => {
     { id: 'wa', account_id: 'a', contact_id: 'c', channel: 'whatsapp', created_at: '2' },
   ]
   h.key.mockReset().mockResolvedValue({ supabase: mem.client, accountId: 'a', keyId: 'k' })
-  h.contact.mockReset().mockResolvedValue({ id: 'c' })
+  h.contact.mockReset().mockResolvedValue({ contact: { id: 'c' }, missingCountryCode: false })
   h.trigger.mockReset().mockResolvedValue({ runId: 'r' })
 })
 
@@ -49,7 +49,7 @@ describe('POST /api/v1/chatbots/{id}/trigger', () => {
   it('says when the number or its chat is unknown', async () => {
     mem.tables.conversations = []
     expect((await post({ to: '+917305504500' })).body.error.code).toBe('conversation_not_found')
-    h.contact.mockResolvedValue(null)
+    h.contact.mockResolvedValue({ contact: null, missingCountryCode: false })
     expect((await post({ to: '+917305504500' })).body.error.code).toBe('contact_not_found')
   })
   it('passes on refusals', async () => {

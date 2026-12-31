@@ -41,6 +41,7 @@ import {
   type ApiScope,
 } from '@/lib/api-keys/scopes';
 import { useTranslations } from 'next-intl';
+import { ChatbotApiGuide } from './chatbot-api-guide';
 import { SettingsPanelHead } from './settings-panel-head';
 
 interface ApiKey {
@@ -266,6 +267,8 @@ export function ApiKeysSettings() {
           </CardContent>
         </Card>
       )}
+
+      <ChatbotApiGuide />
 
       <CreateKeyDialog
         open={createOpen}

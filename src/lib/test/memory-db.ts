@@ -27,6 +27,13 @@ export function memoryDb() {
       const all = (tables[table] ??= []);
       if (type === "insert") {
         const rows = (Array.isArray(payload) ? payload : [payload]) as Row[];
+        if (table === "api_idempotency_keys") {
+          if (rows.some((m) => all.some((r) => r.api_key_id === m.api_key_id && r.key === m.key))) {
+            return { data: null, error: { code: "23505", message: "duplicate key value" }, count: 0 };
+          }
+          all.push(...rows.map((r) => ({ status: null, response: null, created_at: new Date().toISOString(), ...r })));
+          return { data: null, error: null, count: rows.length };
+        }
         const made = rows.map((r) => ({
           id: `${table}-${++nextId}`,
           ...(table === "flow_runs" && {
@@ -35,6 +42,8 @@ export function memoryDb() {
             last_advanced_at: new Date().toISOString(),
             started_at: new Date(Date.now() + nextId).toISOString(),
           }),
+          // A generated column in Postgres (migration 022).
+          ...(table === "contacts" && { phone_normalized: String(r.phone ?? "").replace(/\D/g, "") }),
           ...r,
         }));
         const clash =
@@ -86,6 +95,9 @@ export function memoryDb() {
       is: (k: string, v: unknown) => where((r) => (get(r, k) ?? null) === v),
       not: (k: string, _op: "is", v: null) => where((r) => (get(r, k) ?? null) !== v),
       in: (k: string, v: unknown[]) => where((r) => v.includes(get(r, k))),
+      like: (k: string, p: string) => where((r) => String(get(r, k) ?? "").endsWith(p.replace(/^%/, ""))),
+      lt: (k: string, v: unknown) => where((r) => get(r, k) != null && cmp(get(r, k), v) < 0),
+      contains: (k: string, v: unknown[]) => where((r) => v.every((x) => (get(r, k) as unknown[] | undefined)?.includes(x))),
       gt: (k: string, v: unknown) => where((r) => get(r, k) != null && cmp(get(r, k), v) > 0),
       lte: (k: string, v: unknown) => where((r) => get(r, k) != null && cmp(get(r, k), v) <= 0),
       filter: (k: string, _op: string, v: unknown) => where((r) => get(r, k) === v),

@@ -56,6 +56,65 @@ export async function findExistingContact(
   );
 }
 
+/** Digits a country code can have. */
+const isCountryCodeLength = (n: number) => n >= 1 && n <= 3;
+
+export interface PhoneMatch {
+  contact: ExistingContact | null;
+  /** No match, but a contact has this number with a country code in front. */
+  missingCountryCode: boolean;
+}
+
+/**
+ * The contact a caller means by `phone`, for the public API. Unlike
+ * `findExistingContact`, two people whose numbers merely end alike are never
+ * confused: every digit has to agree.
+ *
+ * A contact saved without its country code ("98765 43210") is still found by
+ * the full number. The reverse is not guessed, only reported, because the
+ * country is unknown; a leading "+" says the number is complete as it is.
+ * Throws when the lookup fails, so that isn't mistaken for "no such contact".
+ */
+export async function matchContactByPhone(
+  db: SupabaseClient,
+  accountId: string,
+  phone: string,
+): Promise<PhoneMatch> {
+  const digits = normalizePhone(phone);
+  if (digits.length < 7) return { contact: null, missingCountryCode: false };
+
+  const { data, error } = await db
+    .from("contacts")
+    .select("*")
+    .eq("account_id", accountId)
+    .like("phone_normalized", `%${digits.slice(-8)}`);
+  if (error) throw new Error(`contact lookup failed: ${error.message}`);
+
+  const candidates = (data ?? []) as ExistingContact[];
+  const contact =
+    candidates.find((c) => normalizePhone(c.phone) === digits) ??
+    candidates.find((c) => {
+      const local = normalizePhone(c.phone).replace(/^0+/, "");
+      return (
+        local.length >= 10 &&
+        digits.endsWith(local) &&
+        isCountryCodeLength(digits.length - local.length)
+      );
+    }) ??
+    null;
+  const missingCountryCode =
+    !contact &&
+    !phone.trim().startsWith("+") &&
+    candidates.some((c) => {
+      const saved = normalizePhone(c.phone);
+      return (
+        saved.endsWith(digits) &&
+        isCountryCodeLength(saved.length - digits.length)
+      );
+    });
+  return { contact, missingCountryCode };
+}
+
 /**
  * True when an existing contact is an *exact* normalized match for
  * `phone` (vs only a fuzzy trunk-variant match). The form hard-blocks

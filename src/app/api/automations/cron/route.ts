@@ -8,6 +8,7 @@ import { wakeDueRuns } from '@/lib/flows/engine'
 import { enqueueDueSchedules } from '@/lib/automations/scheduled'
 import { processDueSequenceSteps } from '@/lib/sequences/engine'
 import { drainCommentAutomationRetries } from '@/lib/comment-automations/engine'
+import { deliverDueWebhooks } from '@/lib/webhooks/deliver'
 
 /** Stop claiming new rows after this long, so a big scheduled audience
  *  drains over several ticks instead of one request running for ages. */
@@ -24,7 +25,8 @@ const DRAIN_BUDGET_MS = 45_000
  * only; expensive SELECT ... FOR UPDATE is avoided in favor of a
  * two-step UPDATE-by-id.
  *
- * Also retries comment-automation replies/DMs that hit a transient
+ * Also retries outbound webhooks (lib/webhooks/deliver), and
+ * comment-automation replies/DMs that hit a transient
  * Meta error (throttling, 5xx) — see lib/comment-automations/engine.
  */
 export async function GET(request: Request) {
@@ -41,6 +43,22 @@ export async function GET(request: Request) {
   ) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+
+  const admin = supabaseAdmin()
+  // Runs alongside everything below: other systems answering slowly must not
+  // hold up messages to customers, nor the other way round.
+  const webhooks = deliverDueWebhooks(admin)
+    .then(async (sent) => {
+      const { error } = await admin.rpc('prune_webhook_deliveries', { p_limit: 2000 })
+      if (error) console.error('[automations cron] webhook log prune failed:', error.message)
+      const sends = await admin.rpc('prune_api_sends')
+      if (sends.error) console.error('[automations cron] API send log prune failed:', sends.error.message)
+      return sent
+    })
+    .catch((err) => {
+      console.error('[automations cron] webhooks failed:', err)
+      return 0
+    })
 
   // Independent of the automation queue below; never let it block it.
   const comments = await drainCommentAutomationRetries().catch((err) => {
@@ -62,7 +80,6 @@ export async function GET(request: Request) {
     return 0
   })
 
-  const admin = supabaseAdmin()
   let processed = 0
   while (Date.now() - startedAt < DRAIN_BUDGET_MS) {
     const { data: due, error } = await admin
@@ -115,5 +132,6 @@ export async function GET(request: Request) {
     chatbots_continued: chatbots,
     sequence_messages: sequences,
     comment_retries: comments.processed,
+    webhooks: await webhooks,
   })
 }

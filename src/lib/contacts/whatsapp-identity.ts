@@ -1,6 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { findExistingContact, isUniqueViolation, type ExistingContact } from '@/lib/contacts/dedupe'
+import {
+  findExistingContact,
+  isUniqueViolation,
+  matchContactByPhone,
+  type ExistingContact,
+  type PhoneMatch,
+} from '@/lib/contacts/dedupe'
 import { normalizePhone, phonesMatch } from '@/lib/whatsapp/phone-utils'
 import { isBsuid } from '@/lib/whatsapp/recipient'
 
@@ -52,15 +58,18 @@ async function findByUserId(
   return { contact: (data?.[0] as ExistingContact | undefined) ?? null, supported: true }
 }
 
-/** The contact with this phone number or BSUID (as given to the public API). */
+/**
+ * The contact with this phone number or BSUID, exactly as given to the public
+ * API: a leading "+" matters, see `matchContactByPhone`.
+ */
 export async function findContactByRecipient(
   db: SupabaseClient,
   accountId: string,
   recipient: string,
-): Promise<ExistingContact | null> {
+): Promise<PhoneMatch> {
   return isBsuid(recipient)
-    ? (await findByUserId(db, accountId, recipient)).contact
-    : findExistingContact(db, accountId, recipient)
+    ? { contact: (await findByUserId(db, accountId, recipient)).contact, missingCountryCode: false }
+    : matchContactByPhone(db, accountId, recipient)
 }
 
 /** Update a contact; false when another contact already has that number or id. */

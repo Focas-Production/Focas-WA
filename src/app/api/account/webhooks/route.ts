@@ -58,11 +58,21 @@ export async function GET() {
       );
     }
 
-    return NextResponse.json({
-      webhooks: (data ?? []).map((r) =>
-        serializeWebhookEndpoint(r as Record<string, unknown>)
-      ),
-    });
+    const webhooks = await Promise.all(
+      (data ?? []).map(async (r) => {
+        const webhook = serializeWebhookEndpoint(r as Record<string, unknown>);
+        // Events that never arrived and can be resent. RLS: 0 for non-admins.
+        const { count } = await ctx.supabase
+          .from('webhook_deliveries')
+          .select('id', { count: 'exact', head: true })
+          .eq('endpoint_id', webhook.id)
+          .in('status', ['failed', 'held'])
+          .eq('is_test', false)
+          .not('payload', 'is', null);
+        return { ...webhook, undelivered: count ?? 0 };
+      })
+    );
+    return NextResponse.json({ webhooks });
   } catch (err) {
     return toErrorResponse(err);
   }

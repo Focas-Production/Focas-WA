@@ -1,4 +1,5 @@
 import { parseAllowCampaign } from '@/lib/contacts/campaign-consent';
+import { addCountryCode } from '@/lib/whatsapp/phone-utils';
 
 /**
  * CSV parsing for the contacts import modal. Shared + unit-tested so
@@ -88,7 +89,7 @@ export function parseContactCsv(text: string): ParseContactCsvResult {
     if (!phone) continue;
 
     rows.push({
-      phone,
+      phone: addCountryCode(phone),
       name:
         nameIdx >= 0
           ? values[nameIdx]?.replace(/["']/g, '').trim() || undefined

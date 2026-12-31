@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addCountryCode,
   isRecipientNotAllowedError,
   isValidE164,
   normalizePhone,
@@ -7,6 +8,25 @@ import {
   phonesMatch,
   sanitizePhoneForMeta,
 } from "./phone-utils";
+
+describe("addCountryCode", () => {
+  it.each(["9876543210", "98765 43210", "09876543210", " 98765-43210 "])(
+    "adds 91 to %j",
+    (phone) => expect(addCountryCode(phone)).toBe("919876543210"),
+  );
+  it.each([
+    "919876543210",
+    "+91 98765 43210",
+    "+9876543210", // "+": complete as written
+    "00919876543210",
+    "+6591234567",
+    "6591234567", // Singapore
+    "4155550123", // not an Indian mobile number
+    "1231231234",
+    "987654321",
+    "",
+  ])("leaves %j alone", (phone) => expect(addCountryCode(phone)).toBe(phone));
+});
 
 describe("sanitizePhoneForMeta", () => {
   it("strips +, spaces, and dashes leaving only digits", () => {

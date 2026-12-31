@@ -237,7 +237,7 @@ export interface Conversation {
 // Notifications (migration 027)
 // ============================================================
 
-export type NotificationType = 'conversation_assigned';
+export type NotificationType = 'conversation_assigned' | 'webhook_paused';
 
 export interface Notification {
   id: string;
@@ -481,6 +481,8 @@ export type RecipientStatus = 'pending' | 'sent' | 'delivered' | 'read' | 'repli
 export interface Broadcast {
   id: string;
   user_id: string;
+  /** Set when it was started through the public API. */
+  api_key_id?: string | null;
   name: string;
   template_name: string;
   template_language: string;

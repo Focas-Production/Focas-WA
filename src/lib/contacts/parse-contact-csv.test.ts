@@ -70,4 +70,15 @@ describe('parseContactCsv', () => {
       ],
     });
   });
+
+  it('adds 91 to 10-digit Indian numbers', () => {
+    const { rows } = parseContactCsv(
+      'phone,name\n9876543210,A\n"98765 43211",B\n+6591234567,C'
+    );
+    expect(rows.map((r) => r.phone)).toEqual([
+      '919876543210',
+      '919876543211',
+      '+6591234567',
+    ]);
+  });
 });

@@ -16,13 +16,16 @@ export const WEBHOOK_SECRET_PREFIX = 'whsec_';
  * (encrypted) `secret`, which is only ever surfaced once at creation.
  */
 export const WEBHOOK_PUBLIC_COLUMNS =
-  'id, url, events, is_active, last_delivery_at, failure_count, created_at';
+  'id, url, events, is_active, paused_reason, last_delivery_at, failure_count, created_at';
 
 export interface ApiWebhookEndpoint {
   id: string;
   url: string;
   events: string[];
   is_active: boolean;
+  /** Why the system paused it: 'gone' (HTTP 410) or 'failing' (24 hours).
+   *  Null when active or switched off by a person. */
+  paused_reason: string | null;
   last_delivery_at: string | null;
   failure_count: number;
   created_at: string;
@@ -42,6 +45,7 @@ export function serializeWebhookEndpoint(
     url: row.url as string,
     events: (row.events as string[] | null) ?? [],
     is_active: Boolean(row.is_active),
+    paused_reason: (row.paused_reason as string | null) ?? null,
     last_delivery_at: (row.last_delivery_at as string | null) ?? null,
     failure_count: (row.failure_count as number | null) ?? 0,
     created_at: row.created_at as string,

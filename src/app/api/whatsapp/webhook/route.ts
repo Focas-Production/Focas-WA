@@ -505,6 +505,18 @@ function isValidStatusTransition(current: string, incoming: string): boolean {
   return ii > ci
 }
 
+/**
+ * Same rule for `messages`, as the states each status may replace. Meta can
+ * send statuses late or out of order: "delivered" must not undo "read", nor
+ * "sent" hide "failed".
+ */
+const MESSAGE_STATUS_AFTER: Record<string, string[]> = {
+  sent: ['sending', 'sent'],
+  delivered: ['sending', 'sent', 'delivered'],
+  read: ['sending', 'sent', 'delivered', 'read'],
+  failed: ['sending', 'sent', 'failed'],
+}
+
 /** Flatten Meta's status `errors` array into one readable line, e.g.
  *  "131042 Payment issue: Ensure a valid payment method is set up". */
 function statusErrorText(
@@ -548,7 +560,7 @@ async function handleStatusUpdate(status: {
     await refundTemplateCharge(status.id, 'delivery failed')
   }
 
-  // 1) Mirror onto messages (legacy behavior) — Meta's status values
+  // 1) Mirror onto messages, forward only — Meta's status values
   //    already match the CHECK constraint on messages.status. No
   //    `.select()`: message_id is NOT unique (migration 009 — Meta ids
   //    repeat across numbers), so this updates 0..N rows and must not
@@ -564,6 +576,7 @@ async function handleStatusUpdate(status: {
     .from('messages')
     .update(msgUpdate)
     .eq('message_id', status.id)
+    .in('status', MESSAGE_STATUS_AFTER[status.status] ?? [])
     .select('id')
 
   if (msgErr) {
@@ -767,7 +780,12 @@ async function handleSystemMessage(
  * message key. Only runs for unmatched statuses, which are rare.
  */
 async function updateEchoMessageStatus(
-  status: { id: string; recipient_id?: string; recipient_user_id?: string },
+  status: {
+    id: string
+    status: string
+    recipient_id?: string
+    recipient_user_id?: string
+  },
   phoneNumberId: string,
   msgUpdate: Record<string, unknown>
 ) {
@@ -800,6 +818,7 @@ async function updateEchoMessageStatus(
     .from('messages')
     .update(msgUpdate)
     .eq('id', messageId)
+    .in('status', MESSAGE_STATUS_AFTER[status.status] ?? [])
   if (error) {
     console.error('[webhook] echo status update failed:', error.message)
   }

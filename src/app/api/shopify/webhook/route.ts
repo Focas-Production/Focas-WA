@@ -126,7 +126,8 @@ export async function POST(request: Request) {
       db,
       config.account_id,
       phone,
-      extractCustomerName(order) || null
+      extractCustomerName(order) || null,
+      { looseMatch: true }
     );
 
     const vars = extractOrderVariables(order, shopDomain);

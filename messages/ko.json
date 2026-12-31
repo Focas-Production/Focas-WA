@@ -436,7 +436,7 @@
       "namePlaceholder": "홍길동",
       "phoneLabel": "전화번호",
       "phonePlaceholder": "+1234567890",
-      "phoneHint": "국가 코드를 포함하세요. 예: 미국은 +1",
+      "phoneHint": "국가 코드를 포함하세요. 예: 미국은 +1. 10자리 인도 휴대전화 번호에는 91이 추가됩니다.",
       "emailLabel": "이메일",
       "emailPlaceholder": "jane@example.com",
       "companyLabel": "회사",
@@ -540,7 +540,7 @@
     },
     "importModal": {
       "title": "연락처 가져오기",
-      "desc": "필수 <phoneCode>phone</phoneCode> 열이 포함된 CSV를 업로드하세요. 선택 항목: <nameCode>name</nameCode>, <emailCode>email</emailCode>, <companyCode>company</companyCode>, <tagsCode>tags</tagsCode> (쉼표로 구분; 여러 태그가 있는 셀은 따옴표로 묶으세요), <allowCampaignCode>allow_campaign</allowCampaignCode> (true/false; 비워 두면 true).",
+      "desc": "필수 <phoneCode>phone</phoneCode> 열이 포함된 CSV를 업로드하세요. 선택 항목: <nameCode>name</nameCode>, <emailCode>email</emailCode>, <companyCode>company</companyCode>, <tagsCode>tags</tagsCode> (쉼표로 구분; 여러 태그가 있는 셀은 따옴표로 묶으세요), <allowCampaignCode>allow_campaign</allowCampaignCode> (true/false; 비워 두면 true). 10자리 인도 휴대전화 번호에는 91이 추가됩니다. 다른 국가 번호는 +를 붙여 입력하세요.",
       "uploadDropzone": "클릭하여 CSV 파일 선택",
       "uploadHint": "브라우저 제한까지 .csv 업로드 가능",
       "rowsReady": "{count}개 행 준비됨",
@@ -727,10 +727,13 @@
         "delivery": "전달",
         "read": "읽음",
         "status": "상태",
-        "date": "날짜"
+        "date": "날짜",
+        "sentBy": "발송자"
       },
       "errorLoad": "브로드캐스트를 불러오지 못했습니다",
-      "retry": "다시 시도"
+      "retry": "다시 시도",
+      "tabCampaigns": "캠페인",
+      "tabApi": "API 발송"
     },
     "status": {
       "draft": "초안",
@@ -771,7 +774,8 @@
         "sent": "전송됨",
         "delivered": "전달됨",
         "read": "읽음",
-        "error": "오류"
+        "bsuid": "BSUID",
+        "failureReason": "실패 사유"
       },
       "stats": {
         "totalRecipients": "전체 수신자",
@@ -793,7 +797,8 @@
       "toastStopFailed": "브로드캐스트를 중지하지 못했습니다: {error}",
       "toastStillStopping": "브로드캐스트를 아직 중지하는 중입니다. 몇 초 후 다시 시도하세요.",
       "sendingProgress": "{total}건 중 {done}건 전송",
-      "sendingHint": "전송은 서버에서 진행됩니다 — 이 페이지를 닫아도 됩니다."
+      "sendingHint": "전송은 서버에서 진행됩니다 — 이 페이지를 닫아도 됩니다.",
+      "sentBy": "발송자: {name}"
     },
     "new": {
       "title": "새 브로드캐스트",
@@ -933,6 +938,26 @@
         "progressDesc": "수신자 {total}명 중 {current}명 처리 중...",
         "toastFailedPreview": "미리보기 데이터를 불러오지 못했습니다"
       }
+    },
+    "apiSends": {
+      "contact": "연락처",
+      "phone": "전화번호",
+      "bsuid": "BSUID",
+      "template": "템플릿",
+      "status": "상태",
+      "failureReason": "실패 사유",
+      "sentBy": "발송자",
+      "time": "시간",
+      "allStatuses": "모든 상태",
+      "allKeys": "모든 API 키",
+      "refresh": "새로고침",
+      "loadMore": "더 보기",
+      "showMessage": "메시지 보기",
+      "noReason": "사유 없음",
+      "loadFailed": "API 발송 내역을 불러오지 못했습니다. 새로고침해 보세요.",
+      "empty": "API로 보낸 템플릿 메시지가 여기에 표시됩니다.",
+      "noMatch": "이 필터와 일치하는 API 발송이 없습니다.",
+      "retention": "360일간 보관됩니다."
     }
   },
   "Automations": {
@@ -2516,7 +2541,6 @@
       "lastDelivery": "마지막 전송 {date}",
       "neverDelivered": "전송 기록 없음",
       "failing": "{count, plural, other {연속 전송 실패 #회}}",
-      "autoDisabled": "전송 실패가 반복되어 자동 비활성화되었습니다. 엔드포인트를 수정한 뒤 다시 활성화하세요.",
       "toggleAria": "웹훅 활성/비활성",
       "edit": "수정",
       "delete": "삭제",
@@ -2567,7 +2591,77 @@
       "createWebhook": "웹훅 생성",
       "saveChanges": "변경 사항 저장",
       "createSuccess": "웹훅을 생성했습니다",
-      "networkError": "서버에 연결할 수 없습니다"
+      "networkError": "서버에 연결할 수 없습니다",
+      "tabEndpoints": "웹훅",
+      "tabLogs": "로그",
+      "statusPaused": "오류",
+      "pausedGone": "일시 중지됨: 이 주소가 더 이상 존재하지 않습니다(410). 새 이벤트는 저장되고 있습니다. 작동하는 URL로 웹훅을 수정한 뒤 재전송을 누르세요.",
+      "pausedFailing": "일시 중지됨: 24시간 동안 전송에 성공하지 못했습니다. 새 이벤트는 저장되고 있습니다. 수신 시스템을 수정하고 웹훅을 켠 뒤 재전송을 누르세요.",
+      "sendTest": "테스트 이벤트 전송",
+      "testHint": "\"test\": true로 표시된 가상 데이터를 보냅니다",
+      "testOk": "테스트 이벤트가 수신되었습니다({status})",
+      "testRefused": "엔드포인트가 오류 {status}로 응답했습니다",
+      "testGone": "이 주소가 더 이상 존재하지 않습니다(410). URL을 확인하세요.",
+      "testFailed": "테스트 이벤트를 보내지 못했습니다",
+      "resendAll": "{count, plural, other {이벤트 #개 재전송}}",
+      "resendWhenOn": "먼저 웹훅을 켜세요",
+      "resent": "{count, plural, =0 {재전송할 이벤트가 없습니다} other {이벤트 #개를 재전송합니다}}",
+      "resendFailed": "재전송하지 못했습니다",
+      "logs": {
+        "endpoint": "엔드포인트",
+        "allEndpoints": "모든 웹훅",
+        "event": "이벤트",
+        "allEvents": "모든 이벤트",
+        "period": "기간",
+        "days": "{count, plural, =1 {최근 24시간} other {최근 #일}}",
+        "custom": "날짜 지정",
+        "from": "시작일",
+        "to": "종료일",
+        "time": "시간",
+        "status": "상태",
+        "retries": "재시도",
+        "filter": {
+          "all": "전체",
+          "delivered": "성공",
+          "failed": "실패",
+          "pending": "재시도 중"
+        },
+        "refresh": "새로고침",
+        "loadMore": "더 보기",
+        "loadFailed": "로그를 불러오지 못했습니다",
+        "empty": "조건에 맞는 이벤트가 없습니다.",
+        "test": "테스트",
+        "resend": "재전송",
+        "copy": "복사",
+        "copied": "페이로드가 복사되었습니다",
+        "copyFailed": "복사하지 못했습니다. 텍스트를 직접 선택해 복사하세요.",
+        "delivered": "전송됨",
+        "failed": "실패",
+        "pending": "전송 중",
+        "held": "저장됨",
+        "deliveredHint": "엔드포인트가 이 이벤트를 받았습니다.",
+        "expiredHint": "전송 내용은 30일 후 삭제되므로 이 이벤트는 더 이상 재전송할 수 없습니다.",
+        "heldHint": "웹훅이 일시 중지된 동안 발생한 이벤트입니다. 웹훅을 켠 뒤 재전송하세요.",
+        "sendingHint": "지금 전송 중입니다.",
+        "retryingHint": "도착하지 않았습니다. 다음 시도: {time}.",
+        "failedHint": "엔드포인트가 계속 오류로 응답했습니다. 수정한 뒤 재전송하세요.",
+        "goneHint": "주소가 더 이상 존재하지 않습니다. 작동하는 URL로 웹훅을 수정한 뒤 재전송하세요.",
+        "errors": {
+          "timeout": "시간 초과",
+          "connection": "연결 실패",
+          "blocked_url": "차단된 URL",
+          "secret": "키 오류",
+          "switched_off": "전송 안 됨"
+        },
+        "errorHints": {
+          "timeout": "엔드포인트의 응답이 너무 오래 걸렸습니다.",
+          "connection": "엔드포인트에 연결하지 못했습니다. URL과 서버 실행 여부를 확인하세요.",
+          "blocked_url": "인터넷에서 접근할 수 없는 주소입니다. URL을 확인하세요.",
+          "secret": "서명 키를 읽을 수 없습니다. 이 웹훅을 삭제하고 다시 추가하세요.",
+          "switched_off": "이 이벤트가 도착하기 전에 웹훅이 꺼졌습니다."
+        },
+        "retention": "실패한 이벤트는 약 24시간 동안 다시 시도합니다. 이벤트는 1년 동안 보관되며, 전송 내용은 30일 동안 확인하고 재전송할 수 있습니다."
+      }
     },
     "catalogProducts": {
       "title": "카탈로그 상품",
@@ -2636,7 +2730,34 @@
       "newKeyTitle": "새 API 키",
       "newKeyDesc": "이 키를 사용할 연동 서비스의 이름을 붙이고, 필요한 권한 범위만 부여하세요.",
       "done": "완료",
-      "networkError": "서버에 연결할 수 없습니다"
+      "networkError": "서버에 연결할 수 없습니다",
+      "chatbotGuide": {
+        "title": "API로 챗봇 시작하기",
+        "description": "직접 만든 앱이나 웹사이트에서 연락처의 WhatsApp 채팅에 활성 챗봇을 시작할 수 있습니다.",
+        "stepKey": "위에서 <code>messages:send</code> 권한 범위로 API 키를 만드세요. 키는 서버에만 보관하고 웹 페이지나 모바일 앱에 넣지 마세요.",
+        "stepChatbot": "아래에서 챗봇을 선택하세요. 요청에 챗봇 ID가 자동으로 입력됩니다.",
+        "stepSend": "요청을 복사한 뒤 <code>YOUR_API_KEY</code>와 전화번호를 바꾸세요.",
+        "chatbotLabel": "챗봇",
+        "noActive": "선택할 수 있는 활성 챗봇이 없습니다. 챗봇을 활성화한 뒤 요청의 <code>CHATBOT_ID</code>를 해당 ID로 바꾸세요.",
+        "requestLabel": "요청",
+        "fieldTo": "<code>to</code>: 국가 코드를 포함한 연락처의 전체 WhatsApp 번호입니다. 예: <code>+919876543210</code>",
+        "fieldReplace": "<code>replace_running</code>: 선택 사항입니다. <code>true</code>로 설정하면 연락처가 진행 중인 챗봇을 중지하고 이 챗봇을 시작합니다.",
+        "fieldRetry": "<code>Idempotency-Key</code>: Zoho Flow처럼 요청을 재시도하는 도구를 위한 선택적 헤더입니다. 작업마다 다른 값을 보내면 요청이 반복되어도 챗봇이 두 번 시작되지 않습니다.",
+        "windowNote": "연락처가 최근 24시간 이내에 WhatsApp으로 메시지를 보냈어야 합니다. 그렇지 않으면 <code>POST /api/v1/messages</code>로 템플릿을 보내고, 답장을 받은 후 챗봇을 시작하세요.",
+        "responseLabel": "응답 (201)",
+        "errorsLabel": "오류",
+        "listLabel": "활성 챗봇과 ID 목록 조회",
+        "copied": "요청이 복사되었습니다",
+        "errors": {
+          "unauthorized": "API 키가 없거나, 잘못되었거나, 취소 또는 만료되었습니다.",
+          "forbidden": "키에 <code>messages:send</code> 권한 범위가 없습니다.",
+          "contact_not_found": "이 번호의 연락처가 없습니다. 국가 코드를 확인하세요. 신규 고객은 먼저 메시지를 보내야 합니다.",
+          "chatbot_not_active": "먼저 챗봇을 활성화하세요.",
+          "session_expired": "연락처가 최근 24시간 동안 메시지를 보내지 않았습니다. 대신 템플릿을 보내세요.",
+          "chatbot_running": "연락처가 이미 챗봇을 진행 중입니다. 교체하려면 <code>replace_running</code>을 <code>true</code>로 설정하세요.",
+          "chatbot_failed": "챗봇이 시작되었지만 오류로 중지되었습니다. 일부 메시지가 이미 전송되었을 수 있으니 다시 시도하기 전에 채팅을 확인하세요."
+        }
+      }
     },
     "deals": {
       "title": "딜 & 통화",

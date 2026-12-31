@@ -91,10 +91,10 @@ export async function POST(request: Request) {
           400
         );
       }
-      const contact = await findContactByRecipient(
+      const { contact } = await findContactByRecipient(
         ctx.supabase,
         ctx.accountId,
-        recipient
+        to
       );
       if (!contact) {
         return ok({ shown: false, reason: 'unknown_contact' });

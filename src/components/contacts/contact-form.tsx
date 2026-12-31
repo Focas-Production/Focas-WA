@@ -13,6 +13,7 @@ import {
   isUniqueViolation,
   type ExistingContact,
 } from '@/lib/contacts/dedupe';
+import { addCountryCode } from '@/lib/whatsapp/phone-utils';
 import {
   Dialog,
   DialogContent,
@@ -90,11 +91,18 @@ export function ContactForm({
     }
   }, [open, contact]);
 
+  // An unchanged number stays as it is: it may be a foreign one that WhatsApp
+  // reported without a "+".
+  function phoneToSave() {
+    return phone === contact?.phone ? phone : addCountryCode(phone);
+  }
+
   // Look up an existing contact with this number (new contacts only).
   // Runs on blur so we don't query on every keystroke.
   async function checkDuplicate() {
+    const value = phoneToSave();
+    setPhone(value);
     if (isEdit || !accountId) return;
-    const value = phone.trim();
     if (!value) {
       setDupMatch(null);
       return;
@@ -162,7 +170,7 @@ export function ContactForm({
           .from('contacts')
           .update({
             name: name.trim() || null,
-            phone: phone.trim(),
+            phone: phoneToSave(),
             email: email.trim() || null,
             company: company.trim() || null,
             allow_campaign: allowCampaign,
@@ -179,7 +187,7 @@ export function ContactForm({
             user_id: user.id,
             account_id: accountId,
             name: name.trim() || null,
-            phone: phone.trim(),
+            phone: phoneToSave(),
             email: email.trim() || null,
             company: company.trim() || null,
             allow_campaign: allowCampaign,
@@ -221,7 +229,7 @@ export function ContactForm({
           const existing = await findExistingContact(
             supabase,
             accountId,
-            phone.trim(),
+            phoneToSave(),
           );
           if (existing) setDupMatch({ contact: existing, exact: true });
         }
