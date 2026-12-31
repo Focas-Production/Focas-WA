@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api/v1/respond'
 import { memoryDb } from '@/lib/test/memory-db'
+import { buildSendComponents } from '@/lib/whatsapp/template-send-builder'
+import type { MessageTemplate } from '@/types'
 
 const h = vi.hoisted(() => ({ key: vi.fn() }))
 vi.mock('@/lib/auth/api-context', () => ({ requireApiKey: h.key }))
@@ -61,6 +63,31 @@ it('asks for header media only when the template has none saved', async () => {
     [{ in: 'header_media', format: 'image' }],
     [],
   ])
+})
+
+it('still lists the others when a link button has no url', async () => {
+  mem.tables.message_templates = [
+    row({ name: 'a_damaged', buttons: [{ type: 'URL', text: 'Pay' }] }),
+    row({ name: 'b_good' }),
+  ]
+  const { status, body } = await get()
+  expect(status).toBe(200)
+  expect(body.data.map((t: { name: string }) => t.name)).toEqual(['a_damaged', 'b_good'])
+})
+
+it('asks for a login code once: in the body, or on the button if the body has no variable', async () => {
+  const buttons = [{ type: 'OTP', otp_type: 'COPY_CODE', text: 'Copy code' }]
+  const noVariable = row({ name: 'b', body_text: 'Your code', buttons })
+  mem.tables.message_templates = [row({ name: 'a', body_text: '{{1}} is your code', buttons }), noVariable]
+  const { data } = (await get()).body
+  expect(data.map((t: { variables: unknown }) => t.variables)).toEqual([
+    [{ in: 'body', name: '1' }],
+    [{ in: 'button', index: 0, text: 'Copy code' }],
+  ])
+  // The send code agrees.
+  const t = noVariable as unknown as MessageTemplate
+  expect(() => buildSendComponents(t, {})).toThrow()
+  expect(() => buildSendComponents(t, { buttonParams: { 0: '1234' } })).not.toThrow()
 })
 
 it('needs the scope', async () => {

@@ -28,9 +28,14 @@ function variablesOf(t: MessageTemplate): ApiTemplateVariable[] {
   } else if (t.header_type && !t.header_media_url) {
     out.push({ in: 'header_media', format: t.header_type });
   }
-  for (const name of extractVariableKeys(t.body_text)) out.push({ in: 'body', name });
+  const bodyNames = extractVariableKeys(t.body_text);
+  for (const name of bodyNames) out.push({ in: 'body', name });
   (t.buttons ?? []).forEach((b, index) => {
-    if (b.type === 'URL' && extractVariableIndices(b.url).length) {
+    // A damaged row can lack the url; it must not take the whole list down.
+    const urlNeedsValue = b.type === 'URL' && extractVariableIndices(b.url ?? '').length > 0;
+    // The login code comes from the body; without a variable there, the button needs it.
+    const otpNeedsCode = b.type === 'OTP' && bodyNames.length === 0;
+    if (urlNeedsValue || otpNeedsCode) {
       out.push({ in: 'button', index, text: b.text });
     }
   });
