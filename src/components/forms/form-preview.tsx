@@ -29,7 +29,7 @@ export function FormPreview({
         </div>
         {steps > 1 && (
           <div className="bg-muted h-0.5">
-            <div className="h-full bg-emerald-500" style={{ width: `${(step / steps) * 100}%` }} />
+            <div className="h-full bg-success" style={{ width: `${(step / steps) * 100}%` }} />
           </div>
         )}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-sm break-words">

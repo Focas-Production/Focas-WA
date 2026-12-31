@@ -9,6 +9,7 @@ import {
   emptyCommentAutomationInput,
   type CommentAutomationInput,
 } from "@/lib/comment-automations/types"
+import { PageHeader } from "@/components/ui/page-header"
 
 type PresetKey = "link" | "follow" | "reply" | "blank"
 
@@ -67,10 +68,10 @@ export default function NewCommentAutomationPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">{t("title")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
-      </div>
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle")}
+      />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {(["link", "follow", "reply", "blank"] as PresetKey[]).map((key) => {
           const Icon = PRESET_ICON[key]

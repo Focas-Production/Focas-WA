@@ -80,7 +80,7 @@ export function GoogleSheetsSettings() {
               {email ? (
                 <div>
                   <p className="flex items-center gap-2 text-sm font-medium">
-                    <Sheet className="h-4 w-4 text-emerald-500" />
+                    <Sheet className="h-4 w-4 text-success" />
                     {t('isConnected')}
                   </p>
                   <p className="text-muted-foreground mt-2 text-sm">{t('share')}</p>

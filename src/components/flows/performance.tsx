@@ -103,7 +103,7 @@ export function StepPerformance({ nodeKey }: { nodeKey: string }) {
         </span>
       )}
       {s.failed > 0 && (
-        <span className="text-red-500">
+        <span className="text-destructive">
           <b>{s.failed}</b> {t('failed')}
         </span>
       )}

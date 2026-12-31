@@ -26,6 +26,13 @@ export const chartColors = {
     fill: "fill-emerald-500",
     text: "text-emerald-500",
   },
+  // Follows the accent theme picked in Settings.
+  primary: {
+    bg: "bg-chart-1",
+    stroke: "stroke-chart-1",
+    fill: "fill-chart-1",
+    text: "text-chart-1",
+  },
   violet: {
     bg: "bg-violet-500",
     stroke: "stroke-violet-500",

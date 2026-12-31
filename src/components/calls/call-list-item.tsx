@@ -30,7 +30,7 @@ export function CallListItem({
   return (
     <div className="flex items-center gap-3">
       <Icon
-        className={cn('size-4 shrink-0', bad ? 'text-red-500' : 'text-muted-foreground')}
+        className={cn('size-4 shrink-0', bad ? 'text-destructive' : 'text-muted-foreground')}
       />
       <div className="min-w-0 flex-1">
         {showCaller ? (
@@ -43,7 +43,7 @@ export function CallListItem({
             ) : null}
           </p>
         ) : null}
-        <p className={cn('text-xs', bad ? 'text-red-500' : 'text-muted-foreground')}>
+        <p className={cn('text-xs', bad ? 'text-destructive' : 'text-muted-foreground')}>
           {t(call.direction === 'outbound' ? 'outgoing' : 'incomingShort')} · {t(`status.${status}`)}
           {call.duration_seconds ? ` · ${formatDuration(call.duration_seconds)}` : ''}
         </p>

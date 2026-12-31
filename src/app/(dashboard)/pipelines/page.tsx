@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import { useCan } from "@/hooks/use-can";
 import { useAuth } from "@/hooks/use-auth";
 import { GatedButton } from "@/components/ui/gated-button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { useTranslations } from "next-intl";
 
 // Pipeline creation is admin-class (settings-tier write under
@@ -47,6 +48,7 @@ const SPEC_DEFAULT_STAGES = [
 
 export default function PipelinesPage() {
   const t = useTranslations("Pipelines.page");
+  const tNav = useTranslations("Sidebar");
   const supabase = createClient();
   const canEditSettings = useCan("edit-settings");
   const canCreateDeals = useCan("send-messages");
@@ -315,6 +317,7 @@ export default function PipelinesPage() {
 
   return (
     <div className="space-y-6">
+      <h1 className="sr-only">{tNav("pipelines")}</h1>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -382,7 +385,6 @@ export default function PipelinesPage() {
             gateReason="create deals"
             disabled={!selectedPipelineId || stages.length === 0}
             onClick={() => handleAddDeal()}
-            className="bg-primary text-primary-foreground hover:bg-primary/90"
           >
             <Plus className="mr-1 h-4 w-4" />
             {t("addDeal")}
@@ -392,24 +394,21 @@ export default function PipelinesPage() {
 
       {/* Board */}
       {pipelines.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-20">
-          <GitBranch className="h-12 w-12 text-muted-foreground" />
-          <h3 className="mt-4 text-lg font-medium text-foreground">
-            {t("noPipelinesYet")}
-          </h3>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {t("createToStartTracking")}
-          </p>
-          <GatedButton
-            canAct={canEditSettings}
-            gateReason="create pipelines"
-            onClick={() => setNewPipelineOpen(true)}
-            className="mt-4 bg-primary text-primary-foreground hover:bg-primary/90"
-          >
-            <Plus className="mr-1 h-4 w-4" />
-            {t("createPipeline")}
-          </GatedButton>
-        </div>
+        <EmptyState
+          icon={GitBranch}
+          title={t("noPipelinesYet")}
+          description={t("createToStartTracking")}
+          action={
+            <GatedButton
+              canAct={canEditSettings}
+              gateReason="create pipelines"
+              onClick={() => setNewPipelineOpen(true)}
+            >
+              <Plus className="h-4 w-4" />
+              {t("createPipeline")}
+            </GatedButton>
+          }
+        />
       ) : (
         <>
           <PipelineAnalytics stages={stages} deals={deals} />
@@ -455,7 +454,6 @@ export default function PipelinesPage() {
             <Button
               onClick={handleCreatePipeline}
               disabled={creating || !newPipelineName.trim()}
-              className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               {creating ? t("creating") : t("createPipelineBtn")}
             </Button>

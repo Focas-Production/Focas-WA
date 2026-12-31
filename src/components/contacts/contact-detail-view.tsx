@@ -499,7 +499,7 @@ export function ContactDetailView({
                       />
                       <span className="flex flex-col">
                         <span className="text-popover-foreground">{t(`${key}Label`)}</span>
-                        <span className={allowed ? 'text-muted-foreground' : 'text-red-400'}>
+                        <span className={allowed ? 'text-muted-foreground' : 'text-destructive'}>
                           {allowed
                             ? t(`${key}Hint`)
                             : since
@@ -516,7 +516,7 @@ export function ContactDetailView({
                   size="sm"
                   onClick={() => setTemplatePickerOpen(true)}
                   disabled={sendingTemplate}
-                  className="bg-primary text-primary-foreground hover:bg-primary/90"
+                  className="bg-primary text-primary-foreground hover:bg-primary-hover"
                 >
                   {sendingTemplate ? (
                     <Loader2 className="size-4 animate-spin" />
@@ -576,7 +576,7 @@ export function ContactDetailView({
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-muted-foreground text-xs">
-                      {t('phone')} <span className="text-red-400">*</span>
+                      {t('phone')} <span className="text-destructive">*</span>
                     </Label>
                     <Input
                       value={editPhone}
@@ -603,7 +603,7 @@ export function ContactDetailView({
                   <Button
                     onClick={saveDetails}
                     disabled={savingDetails}
-                    className="bg-primary hover:bg-primary/90 text-primary-foreground w-full"
+                    className="bg-primary hover:bg-primary-hover text-primary-foreground w-full"
                     size="sm"
                   >
                     {savingDetails ? (
@@ -667,7 +667,7 @@ export function ContactDetailView({
                   <Button
                     onClick={addNote}
                     disabled={!newNote.trim() || savingNote}
-                    className="bg-primary hover:bg-primary/90 text-primary-foreground"
+                    className="bg-primary hover:bg-primary-hover text-primary-foreground"
                     size="sm"
                   >
                     {savingNote ? (
@@ -700,7 +700,7 @@ export function ContactDetailView({
                           </p>
                           <button
                             onClick={() => deleteNote(note.id)}
-                            className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-red-400 transition-all cursor-pointer shrink-0"
+                            className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive/80 transition-all cursor-pointer shrink-0"
                           >
                             <Trash2 className="size-3.5" />
                           </button>
@@ -753,7 +753,7 @@ export function ContactDetailView({
                     <Button
                       onClick={saveCustomFields}
                       disabled={savingCustom}
-                      className="bg-primary hover:bg-primary/90 text-primary-foreground w-full"
+                      className="bg-primary hover:bg-primary-hover text-primary-foreground w-full"
                       size="sm"
                     >
                       {savingCustom ? (
@@ -811,7 +811,7 @@ export function ContactDetailView({
                               className={
                                 deal.status === 'won'
                                   ? 'text-primary'
-                                  : 'text-red-400'
+                                  : 'text-destructive'
                               }
                             >
                               {deal.status}

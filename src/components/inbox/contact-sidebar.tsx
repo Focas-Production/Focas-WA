@@ -365,7 +365,7 @@ export function ContactSidebar({ contact, refreshKey }: ContactSidebarProps) {
                 />
                 <Button
                   size="sm"
-                  className="h-auto bg-primary px-2 hover:bg-primary/90"
+                  className="h-auto bg-primary px-2 hover:bg-primary-hover"
                   onClick={handleAddNote}
                   disabled={!newNote.trim() || addingNote}
                 >

@@ -20,6 +20,9 @@ import {
 } from "@/components/ui/dialog"
 import { GatedButton } from "@/components/ui/gated-button"
 import { Input } from "@/components/ui/input"
+import { PageHeader } from "@/components/ui/page-header"
+import { PageLoading } from "@/components/ui/page-loading"
+import { EmptyState } from "@/components/ui/empty-state"
 
 const nameOf = (m: AccountMember) => m.full_name || m.email || m.user_id
 
@@ -87,35 +90,32 @@ export default function RoutingPage() {
   }
   if (!teams) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      </div>
+      <PageLoading />
     )
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">{t("title")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
-        </div>
-        <GatedButton
-          canAct={canEdit}
-          gateReason="manage teams"
-          onClick={() => setEditing("new")}
-          className="self-start"
-        >
-          <Plus className="h-4 w-4" />
-          {t("add")}
-        </GatedButton>
-      </div>
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle")}
+        actions={
+          <GatedButton
+            canAct={canEdit}
+            gateReason="manage teams"
+            onClick={() => setEditing("new")}
+          >
+            <Plus className="h-4 w-4" />
+            {t("add")}
+          </GatedButton>
+        }
+      />
 
       {teams.length === 0 ? (
-        <div className="flex h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card/40 px-4 text-center">
-          <Users className="h-8 w-8 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">{t("empty")}</p>
-        </div>
+        <EmptyState
+          icon={Users}
+          title={t("empty")}
+        />
       ) : (
         <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {teams.map((team) => (
@@ -126,7 +126,7 @@ export default function RoutingPage() {
               <div className="min-w-0 flex-1">
                 <h2 className="truncate text-sm font-semibold text-foreground">{team.name}</h2>
                 {team.member_ids.length === 0 ? (
-                  <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{t("noMembers")}</p>
+                  <p className="mt-1 text-xs text-warning">{t("noMembers")}</p>
                 ) : (
                   <p className="mt-1 break-words text-xs text-muted-foreground">
                     {team.member_ids

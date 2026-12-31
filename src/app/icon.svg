@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 700" width="700" height="700">
+  <rect width="700" height="700" rx="140" fill="#fff"/>
+  <g transform="translate(-1982 -108)">
+    <path fill="#0f0099" fill-rule="evenodd" d="M2332 153 2564 385V655L2332 423 2100 655V385ZM2332 210 2139 403V560L2332 367 2525 560V403Z"/>
+    <path fill="#09b708" d="M2332 258 2525 451V507L2332 314 2139 507V451Z"/>
+    <path fill="#09b708" d="M2332 494 2474 636 2443 667 2354 578V763H2309V578L2220 667 2190 636Z"/>
+  </g>
+</svg>

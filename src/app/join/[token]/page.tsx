@@ -235,8 +235,8 @@ export default function JoinPage() {
     return (
       <Card className="w-full max-w-md border-border bg-card">
         <CardHeader className="items-center text-center">
-          <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-red-500/10">
-            <MailX className="h-6 w-6 text-red-400" />
+          <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-destructive/10">
+            <MailX className="h-6 w-6 text-destructive" />
           </div>
           <CardTitle className="text-xl text-foreground">{copy.title}</CardTitle>
           <CardDescription className="text-muted-foreground">
@@ -255,7 +255,7 @@ export default function JoinPage() {
             <>
               <Button
                 onClick={loadPeekAndAuth}
-                className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
+                className="w-full bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 Try again
               </Button>
@@ -271,7 +271,7 @@ export default function JoinPage() {
           ) : (
             <>
               <Link href="/signup">
-                <Button className="w-full bg-primary text-primary-foreground hover:bg-primary/90">
+                <Button className="w-full bg-primary text-primary-foreground hover:bg-primary-hover">
                   Create a new account instead
                 </Button>
               </Link>
@@ -327,7 +327,7 @@ export default function JoinPage() {
             <Button
               onClick={handleAccept}
               disabled={accepting}
-              className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
+              className="w-full bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               {accepting ? (
                 <>
@@ -362,7 +362,7 @@ export default function JoinPage() {
           <DialogContent className="bg-popover border-border sm:max-w-md">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-popover-foreground">
-                <AlertTriangle className="size-4 text-amber-400" />
+                <AlertTriangle className="size-4 text-warning" />
                 Can&apos;t join {peek.account_name} with this account
               </DialogTitle>
               <DialogDescription className="text-muted-foreground">
@@ -389,7 +389,7 @@ export default function JoinPage() {
               <Button
                 onClick={handleSignOutAndRetry}
                 disabled={signingOut}
-                className="bg-primary text-primary-foreground hover:bg-primary/90"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 {signingOut ? (
                   <>
@@ -413,7 +413,7 @@ export default function JoinPage() {
       {inviteHeader}
       <CardContent className="flex flex-col gap-2">
         <Link href={`/signup?invite=${encodeURIComponent(token!)}`}>
-          <Button className="w-full bg-primary text-primary-foreground hover:bg-primary/90">
+          <Button className="w-full bg-primary text-primary-foreground hover:bg-primary-hover">
             Create account &amp; join
           </Button>
         </Link>

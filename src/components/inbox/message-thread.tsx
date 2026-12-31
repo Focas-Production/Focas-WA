@@ -145,7 +145,7 @@ const MESSAGE_PAGE_SIZE = 50;
 
 const STATUS_OPTIONS: { label: string; value: ConversationStatus; color: string }[] = [
   { label: "Open", value: "open", color: "text-primary" },
-  { label: "Pending", value: "pending", color: "text-amber-400" },
+  { label: "Pending", value: "pending", color: "text-warning" },
   { label: "Closed", value: "closed", color: "text-muted-foreground" },
 ];
 
@@ -1015,7 +1015,7 @@ export function MessageThread({
                 render={<Badge variant="outline" tabIndex={0} />}
                 className={cn(
                   "ml-1 hidden gap-1 border-border text-[11px] tabular-nums sm:inline-flex sm:ml-2",
-                  sessionInfo.expired || sessionInfo.closingSoon ? "text-red-400" : "text-primary"
+                  sessionInfo.expired || sessionInfo.closingSoon ? "text-destructive" : "text-primary"
                 )}
               >
                 <Timer className="h-3 w-3" />

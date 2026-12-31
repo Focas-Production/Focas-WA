@@ -6,7 +6,6 @@ import { formatDistanceToNow } from "date-fns";
 import {
   AlertTriangle,
   BellRing,
-  Loader2,
   MessageSquare,
   Settings2,
   StickyNote,
@@ -19,6 +18,9 @@ import { usePagedList } from "@/hooks/use-pagination";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Switch } from "@/components/ui/switch";
+import { PageHeader } from "@/components/ui/page-header";
+import { PageLoading } from "@/components/ui/page-loading";
+import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
 import { TriageSettingsDialog } from "@/components/tickets/triage-settings-dialog";
 import { TicketNotes, type TicketNoteView } from "@/components/tickets/ticket-notes";
@@ -47,8 +49,8 @@ interface Ticket {
 const PRIORITY_RANK: Record<Priority, number> = { high: 0, normal: 1, low: 2 };
 
 const PRIORITY_STYLE: Record<Priority, string> = {
-  high: "border-red-500/40 bg-red-500/10 text-red-500",
-  normal: "border-amber-500/40 bg-amber-500/10 text-amber-500",
+  high: "border-destructive/40 bg-destructive/10 text-destructive",
+  normal: "border-warning/40 bg-warning/10 text-warning",
   low: "border-border bg-muted text-muted-foreground",
 };
 
@@ -266,39 +268,35 @@ export default function TicketsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Tickets</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            AI reads every incoming message. Only real requests become
-            tickets (greetings, &quot;ok&quot; and thanks are skipped). Students
-            are never auto-replied.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <ToggleChip
-            label="Tickets"
-            on={!!triage?.enabled}
-            onChange={(v) => toggleSetting("enabled", v)}
-            disabled={!canEditSettings || toggling !== null || triage === null}
-          />
-          <ToggleChip
-            label="WhatsApp alert"
-            on={!!triage?.alertEnabled}
-            onChange={(v) => toggleSetting("alert_enabled", v)}
-            disabled={
-              !canEditSettings || toggling !== null || triage === null || !triage.enabled
-            }
-          />
-          <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
-            <Settings2 className="h-4 w-4" />
-            Triage settings
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Tickets"
+        description="AI reads every incoming message. Only real requests become tickets (greetings, &quot;ok&quot; and thanks are skipped). Students are never auto-replied."
+        actions={
+          <>
+            <ToggleChip
+              label="Tickets"
+              on={!!triage?.enabled}
+              onChange={(v) => toggleSetting("enabled", v)}
+              disabled={!canEditSettings || toggling !== null || triage === null}
+            />
+            <ToggleChip
+              label="WhatsApp alert"
+              on={!!triage?.alertEnabled}
+              onChange={(v) => toggleSetting("alert_enabled", v)}
+              disabled={
+                !canEditSettings || toggling !== null || triage === null || !triage.enabled
+              }
+            />
+            <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
+              <Settings2 className="h-4 w-4" />
+              Triage settings
+            </Button>
+          </>
+        }
+      />
 
       {triage?.enabled && hasAiKey === false ? (
-        <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-500">
+        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           No AI key is saved (Settings → AI). Tickets are still created, but
           all as Medium priority and no HIGH alerts are sent.
@@ -355,20 +353,13 @@ export default function TicketsPage() {
           </Button>
         </div>
       ) : tickets === null ? (
-        <div className="flex h-64 items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-primary" />
-        </div>
+        <PageLoading />
       ) : visible.length === 0 ? (
-        <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/40">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-            <TicketIcon className="h-6 w-6 text-primary" />
-          </div>
-          <p className="mt-3 text-sm font-medium text-foreground">No tickets here</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Turn on AI triage in &quot;Triage settings&quot; and new student
-            messages will show up here.
-          </p>
-        </div>
+        <EmptyState
+          icon={TicketIcon}
+          title="No tickets here"
+          description='Turn on AI triage in "Triage settings" and new student messages will show up here.'
+        />
       ) : (
         <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {shown.map((t) => (
@@ -399,7 +390,7 @@ export default function TicketsPage() {
                   ) : null}
                   {t.alert_sent_at ? (
                     <span
-                      className="inline-flex items-center gap-1 text-[11px] text-emerald-500"
+                      className="inline-flex items-center gap-1 text-[11px] text-success"
                       title={`Alert sent ${new Date(t.alert_sent_at).toLocaleString()}`}
                     >
                       <BellRing className="h-3 w-3" /> Alert sent
@@ -527,7 +518,7 @@ function ToggleChip({
       <span
         className={cn(
           "w-7 text-xs font-semibold",
-          on ? "text-emerald-500" : "text-muted-foreground",
+          on ? "text-success" : "text-muted-foreground",
         )}
       >
         {on ? "ON" : "OFF"}

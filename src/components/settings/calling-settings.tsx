@@ -110,7 +110,7 @@ function PermissionTemplateCard() {
         {template ? (
           <p className="rounded-lg bg-muted px-3 py-2 text-xs text-foreground">{template.body}</p>
         ) : null}
-        {error ? <p className="text-xs text-red-500">{error}</p> : null}
+        {error ? <p className="text-xs text-destructive">{error}</p> : null}
         <div className="flex items-center gap-3">
           {template && !status ? (
             <Button size="sm" disabled={busy} onClick={() => load('POST')}>

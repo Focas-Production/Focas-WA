@@ -19,6 +19,9 @@ import {
 import { GatedButton } from '@/components/ui/gated-button';
 import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
+import { PageHeader } from '@/components/ui/page-header';
+import { PageLoading } from '@/components/ui/page-loading';
+import { EmptyState } from '@/components/ui/empty-state';
 import { useCan } from '@/hooks/use-can';
 import { usePagedList } from '@/hooks/use-pagination';
 import { SEQUENCE_NAME_MAX } from '@/lib/sequences/validate';
@@ -111,16 +114,12 @@ export default function SequencesPage() {
   );
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold">{t('title')}</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {t('description')}
-          </p>
-        </div>
-        {createButton}
-      </header>
+    <div className="space-y-6">
+      <PageHeader
+        title={t('title')}
+        description={t('description')}
+        actions={createButton}
+      />
 
       {failed ? (
         <div className="border-border bg-card flex flex-col items-center gap-3 rounded-xl border py-14">
@@ -130,20 +129,14 @@ export default function SequencesPage() {
           </Button>
         </div>
       ) : !rows ? (
-        <div className="flex justify-center py-20">
-          <Loader2 className="text-muted-foreground h-6 w-6 animate-spin" />
-        </div>
+        <PageLoading />
       ) : rows.length === 0 ? (
-        <div className="border-border bg-card/50 flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
-          <span className="bg-primary-soft text-primary flex h-14 w-14 items-center justify-center rounded-full">
-            <ListOrdered className="h-6 w-6" />
-          </span>
-          <h2 className="mt-4 font-medium">{t('emptyTitle')}</h2>
-          <p className="text-muted-foreground mt-1 mb-5 max-w-md text-sm">
-            {t('emptyDesc')}
-          </p>
-          {createButton}
-        </div>
+        <EmptyState
+          icon={ListOrdered}
+          title={t('emptyTitle')}
+          description={t('emptyDesc')}
+          action={createButton}
+        />
       ) : (
         <>
           <div className="relative w-full sm:w-72">
@@ -179,7 +172,7 @@ export default function SequencesPage() {
                       className={cn(
                         'mt-1 inline-block rounded-full px-2 py-0.5 text-xs',
                         row.is_active
-                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          ? 'bg-success/10 text-success'
                           : 'bg-muted text-muted-foreground'
                       )}
                     >

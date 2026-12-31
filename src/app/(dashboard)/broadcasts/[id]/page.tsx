@@ -44,6 +44,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { FailureReason } from '@/components/failure-reason';
 import { Pagination } from '@/components/ui/pagination';
+import { PageLoading } from '@/components/ui/page-loading';
 import { usePagedList } from '@/hooks/use-pagination';
 import { useSenders } from '@/hooks/use-senders';
 import { toCsv, downloadBlob } from '@/lib/csv';
@@ -66,7 +67,7 @@ function StatCard({ label, value, total, icon, color }: StatCardProps) {
         </div>
         <span className="text-xs text-muted-foreground">{pct}%</span>
       </div>
-      <p className="mt-3 text-2xl font-bold text-foreground">{value.toLocaleString()}</p>
+      <p className="mt-3 text-xl leading-8 font-semibold tracking-tight text-foreground sm:text-2xl">{value.toLocaleString()}</p>
       <p className="text-xs text-muted-foreground">{label}</p>
     </div>
   );
@@ -403,16 +404,14 @@ export default function BroadcastDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      </div>
+      <PageLoading />
     );
   }
 
   if (error || !broadcast) {
     return (
       <div className="flex h-64 flex-col items-center justify-center gap-2">
-        <p className="text-sm text-red-400">{error ?? t('notFound')}</p>
+        <p className="text-sm text-destructive">{error ?? t('notFound')}</p>
         <Button variant="outline" onClick={() => router.push('/broadcasts')}>
           {t('backToBroadcasts')}
         </Button>
@@ -426,7 +425,7 @@ export default function BroadcastDetailPage() {
   const funnelSteps: FunnelStep[] = [
     { label: t('stats.sent'), value: broadcast.sent_count, color: 'bg-primary' },
     { label: t('stats.delivered'), value: broadcast.delivered_count, color: 'bg-teal-500' },
-    { label: t('stats.read'), value: broadcast.read_count, color: 'bg-blue-500' },
+    { label: t('stats.read'), value: broadcast.read_count, color: 'bg-info' },
     { label: t('stats.replied'), value: broadcast.replied_count, color: 'bg-indigo-500' },
   ];
 
@@ -467,7 +466,7 @@ export default function BroadcastDetailPage() {
               {broadcast.status === 'scheduled' && broadcast.scheduled_at && (
                 <>
                   <span>-</span>
-                  <span className="inline-flex items-center gap-1 text-blue-400">
+                  <span className="inline-flex items-center gap-1 text-info">
                     <CalendarClock className="h-3.5 w-3.5" />
                     {t('scheduledFor', {
                       when: new Date(broadcast.scheduled_at).toLocaleString(),
@@ -507,7 +506,7 @@ export default function BroadcastDetailPage() {
             size="sm"
             onClick={handleStop}
             disabled={stopping}
-            className="border-red-500/30 bg-transparent text-red-400 hover:bg-red-500/10 disabled:opacity-50"
+            className="border-destructive/30 bg-transparent text-destructive hover:bg-destructive/10 disabled:opacity-50"
           >
             {stopping ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -518,8 +517,8 @@ export default function BroadcastDetailPage() {
           </Button>
         )}
         {confirmDelete ? (
-          <div className="flex items-center gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-sm">
-            <span className="text-red-300">{t('deletePrompt')}</span>
+          <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-sm">
+            <span className="text-destructive">{t('deletePrompt')}</span>
             <Button
               variant="outline"
               size="sm"
@@ -533,7 +532,7 @@ export default function BroadcastDetailPage() {
               size="sm"
               onClick={handleDelete}
               disabled={deleting}
-              className="h-7 bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+              className="h-7 bg-destructive text-white hover:bg-destructive/90 disabled:opacity-50"
             >
               {deleting ? t('deleting') : t('confirm')}
             </Button>
@@ -549,7 +548,7 @@ export default function BroadcastDetailPage() {
                 ? t('cannotDeleteSending')
                 : t('deleteHover')
             }
-            className="border-red-500/30 bg-transparent text-red-400 hover:bg-red-500/10 disabled:opacity-40"
+            className="border-destructive/30 bg-transparent text-destructive hover:bg-destructive/10 disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />
             {t('delete')}
@@ -612,28 +611,28 @@ export default function BroadcastDetailPage() {
           value={broadcast.delivered_count}
           total={broadcast.total_recipients}
           icon={<CheckCheck className="h-4 w-4" />}
-          color="bg-teal-500/10 text-teal-400"
+          color="bg-teal-500/10 text-teal-600 dark:text-teal-400"
         />
         <StatCard
           label={t('stats.read')}
           value={broadcast.read_count}
           total={broadcast.total_recipients}
           icon={<Eye className="h-4 w-4" />}
-          color="bg-blue-500/10 text-blue-400"
+          color="bg-info/10 text-info"
         />
         <StatCard
           label={t('stats.replied')}
           value={broadcast.replied_count}
           total={broadcast.total_recipients}
           icon={<MessageCircle className="h-4 w-4" />}
-          color="bg-indigo-500/10 text-indigo-400"
+          color="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
         />
         <StatCard
           label={t('stats.failed')}
           value={broadcast.failed_count}
           total={broadcast.total_recipients}
           icon={<AlertCircle className="h-4 w-4" />}
-          color="bg-red-500/10 text-red-400"
+          color="bg-destructive/10 text-destructive"
         />
       </div>
 
@@ -748,7 +747,7 @@ export default function BroadcastDetailPage() {
                       </TableCell>
                       <TableCell className="text-xs whitespace-normal">
                         {recipient.error_message ? (
-                          <p className="min-w-56 text-red-500">
+                          <p className="min-w-56 text-destructive">
                             <FailureReason error={recipient.error_message} />
                           </p>
                         ) : (

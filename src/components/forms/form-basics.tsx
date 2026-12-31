@@ -22,9 +22,9 @@ export function StatusChip({ status }: { status: FormStatus }) {
       className={cn(
         'inline-block shrink-0 rounded-full px-2 py-0.5 text-xs',
         status === 'published'
-          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+          ? 'bg-success/10 text-success'
           : status === 'draft'
-            ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+            ? 'bg-warning/10 text-warning'
             : 'bg-muted text-muted-foreground'
       )}
     >

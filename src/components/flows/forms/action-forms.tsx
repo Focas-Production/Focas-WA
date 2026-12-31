@@ -167,7 +167,7 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
             onChange={(v) => onUpdateConfig({ form_id: v })}
           />
           {picked && picked.status !== 'published' && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="text-[11px] text-warning">
               {t('formNotPublished')}
             </p>
           )}
@@ -472,7 +472,7 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
             onChange={(v) => onUpdateConfig({ flow_id: v })}
           />
           {picked && picked.status !== 'active' && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="text-[11px] text-warning">
               {t('chatbotInactive')}
             </p>
           )}
@@ -500,7 +500,7 @@ export function ActionForm({ node, allNodes, onUpdateConfig }: FormProps) {
           {options.aiAgents.some(
             (a) => a.id === str('ai_agent_id') && !a.is_active
           ) && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="text-[11px] text-warning">
               {t('aiAgentOff')}
             </p>
           )}

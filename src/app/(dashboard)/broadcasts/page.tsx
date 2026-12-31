@@ -13,13 +13,16 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Radio, Plus, Loader2 } from 'lucide-react';
+import { Radio, Plus } from 'lucide-react';
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { Pagination } from '@/components/ui/pagination';
 import { getBroadcastStatus } from '@/lib/broadcast-status';
 import { useTranslations } from 'next-intl';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { PageHeader } from '@/components/ui/page-header';
+import { PageLoading } from '@/components/ui/page-loading';
+import { EmptyState } from '@/components/ui/empty-state';
 import { ApiSends } from '@/components/broadcasts/api-sends';
 import { usePagedList } from '@/hooks/use-pagination';
 import { useSenders } from '@/hooks/use-senders';
@@ -140,16 +143,14 @@ export default function BroadcastsPage() {
 
   if (loading) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      </div>
+      <PageLoading />
     );
   }
 
   if (error) {
     return (
       <div className="flex h-64 flex-col items-center justify-center gap-2">
-        <p className="text-sm text-red-400">{error}</p>
+        <p className="text-sm text-destructive">{error}</p>
         <Button variant="outline" onClick={() => window.location.reload()}>
           {t('retry')}
         </Button>
@@ -187,23 +188,20 @@ export default function BroadcastsPage() {
         </div>
       )}
 
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">{t('title')}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('subtitle')}
-          </p>
-        </div>
-        <GatedButton
-          canAct={canCreate}
-          gateReason="create broadcasts"
-          onClick={() => router.push('/broadcasts/new')}
-          className="bg-primary text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          {t('newBroadcast')}
-        </GatedButton>
-      </div>
+      <PageHeader
+        title={t('title')}
+        description={t('subtitle')}
+        actions={
+          <GatedButton
+            canAct={canCreate}
+            gateReason="create broadcasts"
+            onClick={() => router.push('/broadcasts/new')}
+          >
+            <Plus className="h-4 w-4" />
+            {t('newBroadcast')}
+          </GatedButton>
+        }
+      />
 
       <Tabs defaultValue="campaigns">
         <TabsList>
@@ -212,22 +210,21 @@ export default function BroadcastsPage() {
         </TabsList>
         <TabsContent value="campaigns" className="mt-2">
           {broadcasts.length === 0 ? (
-            <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-border bg-card">
-              <Radio className="mb-3 h-10 w-10 text-muted-foreground" />
-              <p className="text-sm font-medium text-foreground">{t('noBroadcastsYet')}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t('createFirst')}
-              </p>
-              <GatedButton
-                canAct={canCreate}
-                gateReason="create broadcasts"
-                onClick={() => router.push('/broadcasts/new')}
-                className="mt-4 bg-primary text-primary-foreground hover:bg-primary/90"
-              >
-                <Plus className="h-4 w-4" />
-                {t('newBroadcast')}
-              </GatedButton>
-            </div>
+            <EmptyState
+              icon={Radio}
+              title={t('noBroadcastsYet')}
+              description={t('createFirst')}
+              action={
+                <GatedButton
+                  canAct={canCreate}
+                  gateReason="create broadcasts"
+                  onClick={() => router.push('/broadcasts/new')}
+                >
+                  <Plus className="h-4 w-4" />
+                  {t('newBroadcast')}
+                </GatedButton>
+              }
+            />
           ) : (
             <div className="overflow-x-auto rounded-xl border border-border bg-card">
               <Table>
@@ -282,7 +279,7 @@ export default function BroadcastsPage() {
                           <RateCell
                             value={broadcast.read_count}
                             total={broadcast.total_recipients}
-                            color="bg-blue-500"
+                            color="bg-info"
                           />
                         </TableCell>
                         <TableCell>
@@ -291,8 +288,8 @@ export default function BroadcastsPage() {
                           >
                             {status.pulse && (
                               <span className="relative flex h-1.5 w-1.5">
-                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-yellow-400 opacity-75" />
-                                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-yellow-400" />
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-warning opacity-75" />
+                                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-warning" />
                               </span>
                             )}
                             {tStatus(status.label)}

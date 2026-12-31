@@ -239,7 +239,7 @@ export function CatalogProductsSettings() {
               <Button
                 onClick={handleAdd}
                 disabled={adding || !newRetailerId.trim()}
-                className="bg-primary text-primary-foreground hover:bg-primary/90"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 {adding ? (
                   <Loader2 className="size-4 animate-spin" />
@@ -329,7 +329,7 @@ export function CatalogProductsSettings() {
                           size="sm"
                           onClick={() => handleSave(row)}
                           disabled={savingId === row.id}
-                          className="bg-primary text-primary-foreground hover:bg-primary/90"
+                          className="bg-primary text-primary-foreground hover:bg-primary-hover"
                         >
                           {savingId === row.id ? (
                             <Loader2 className="size-4 animate-spin" />

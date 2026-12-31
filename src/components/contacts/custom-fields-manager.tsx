@@ -191,7 +191,7 @@ export function CustomFieldsPanel() {
         <Button
           onClick={handleCreate}
           disabled={creating || !newName.trim()}
-          className="bg-primary hover:bg-primary/90 text-primary-foreground shrink-0"
+          className="bg-primary hover:bg-primary-hover text-primary-foreground shrink-0"
         >
           {creating ? (
             <Loader2 className="size-4 animate-spin" />
@@ -275,7 +275,7 @@ function FieldRow({
         disabled={busy}
         onClick={() => onDelete(field)}
         title={t('deleteTitle')}
-        className="shrink-0 text-muted-foreground hover:text-red-400"
+        className="shrink-0 text-muted-foreground hover:text-destructive/80"
       >
         {busy ? (
           <Loader2 className="size-4 animate-spin" />

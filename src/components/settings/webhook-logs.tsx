@@ -416,10 +416,10 @@ export function WebhookLogs({
                           className={cn(
                             'text-xs',
                             d.status === 'delivered'
-                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
+                              ? 'border-success/30 bg-success/10 text-success'
                               : d.status === 'failed'
-                                ? 'border-red-500/30 bg-red-500/10 text-red-500'
-                                : 'border-amber-500/30 bg-amber-500/10 text-amber-500'
+                                ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                                : 'border-warning/30 bg-warning/10 text-warning'
                           )}
                         >
                           {outcome(d)}

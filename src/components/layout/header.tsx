@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useAuth } from "@/hooks/use-auth";
-import { LogOut, Menu, Settings as SettingsIcon, User } from "lucide-react";
+import { ChevronRight, LogOut, Menu, Settings as SettingsIcon, User } from "lucide-react";
 import {
   Avatar,
   AvatarFallback,
@@ -17,34 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ModeToggle } from "@/components/layout/mode-toggle";
-
-const pageTitles: Record<string, string> = {
-  "/dashboard": "dashboard",
-  "/inbox": "inbox",
-  "/calls": "calls",
-  "/tickets": "tickets",
-  "/notifications": "notifications",
-  "/contacts": "contacts",
-  "/pipelines": "pipelines",
-  "/broadcasts": "broadcasts",
-  "/automations": "automations",
-  "/flows": "chatbots",
-  "/agents": "aiAgents",
-  "/sequences": "sequences",
-  "/whatsapp-flows": "whatsappFlows",
-  "/reply-materials": "replyMaterials",
-  "/routing": "routing",
-  "/default-actions": "defaultActions",
-  "/settings": "settings",
-};
-
-function getPageTitleKey(pathname: string): string {
-  if (pageTitles[pathname]) return pageTitles[pathname];
-  const match = Object.entries(pageTitles).find(([path]) =>
-    pathname.startsWith(path),
-  );
-  return match ? match[1] : "dashboard";
-}
+import { findNavItem } from "@/components/layout/nav";
 
 interface HeaderProps {
   /** Wired to the shell's drawer state. Used only on mobile — the
@@ -52,13 +26,13 @@ interface HeaderProps {
   onOpenSidebar?: () => void;
 }
 
-import { useTranslations } from "next-intl";
-
 export function Header({ onOpenSidebar }: HeaderProps) {
   const t = useTranslations("Header");
   const pathname = usePathname();
   const { profile, signOut } = useAuth();
-  const titleKey = getPageTitleKey(pathname);
+  const tNav = useTranslations("Sidebar");
+  const tShell = useTranslations("Shell");
+  const here = findNavItem(pathname);
 
   const initial =
     profile?.full_name?.charAt(0)?.toUpperCase() ??
@@ -66,7 +40,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
     "U";
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-4 lg:px-6">
+    <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 lg:px-6">
       <div className="flex min-w-0 items-center gap-2">
         {/* Hamburger — mobile only. 44×44 hit target per Apple HIG. */}
         <button
@@ -77,9 +51,25 @@ export function Header({ onOpenSidebar }: HeaderProps) {
         >
           <Menu className="h-5 w-5" />
         </button>
-        <h1 className="truncate text-base font-semibold text-foreground sm:text-lg">
-          {t(titleKey as string)}
-        </h1>
+        {/* Where you are. The page itself carries the <h1>. */}
+        {here && (
+          <nav aria-label={tShell("breadcrumb")} className="flex min-w-0 items-center gap-1.5 text-sm">
+            {here.section && (
+              <>
+                <span className="hidden text-muted-foreground sm:inline">
+                  {tNav(`sections.${here.section}`)}
+                </span>
+                <ChevronRight className="hidden size-3.5 text-muted-foreground sm:inline" aria-hidden />
+              </>
+            )}
+            <Link
+              href={here.item.href}
+              className="truncate rounded-sm font-medium text-foreground hover:text-primary"
+            >
+              {tNav(here.item.labelKey)}
+            </Link>
+          </nav>
+        )}
       </div>
 
       <div className="flex items-center gap-1 sm:gap-2">
@@ -101,7 +91,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
               {initial}
             </AvatarFallback>
           </Avatar>
-          <span className="hidden text-sm font-medium text-foreground sm:inline">
+          <span className="hidden max-w-40 truncate text-sm font-medium text-foreground sm:inline">
             {profile?.full_name ?? t("defaultUser")}
           </span>
         </DropdownMenuTrigger>

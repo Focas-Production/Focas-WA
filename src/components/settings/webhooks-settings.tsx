@@ -311,11 +311,11 @@ export function WebhooksSettings() {
                             {endpoint.url}
                           </span>
                           {endpoint.is_active ? (
-                            <Badge className="shrink-0 border-emerald-500/30 bg-emerald-500/10 text-[10px] tracking-wide text-emerald-400 uppercase">
+                            <Badge className="shrink-0 border-success/30 bg-success/10 text-[10px] tracking-wide text-success uppercase">
                               {t('statusEnabled')}
                             </Badge>
                           ) : endpoint.paused_reason ? (
-                            <Badge className="shrink-0 border-red-500/30 bg-red-500/10 text-[10px] tracking-wide text-red-500 uppercase">
+                            <Badge className="shrink-0 border-destructive/30 bg-destructive/10 text-[10px] tracking-wide text-destructive uppercase">
                               {t('statusPaused')}
                             </Badge>
                           ) : (
@@ -344,13 +344,13 @@ export function WebhooksSettings() {
                             : t('neverDelivered')}
                         </p>
                         {endpoint.is_active && endpoint.failure_count > 0 && (
-                          <p className="mt-1 text-xs text-amber-500">
+                          <p className="mt-1 text-xs text-warning">
                             {t('failing', { count: endpoint.failure_count })}
                           </p>
                         )}
                         {!endpoint.is_active && endpoint.paused_reason && (
-                          <p className="text-foreground mt-2 flex gap-2 rounded-md border border-red-500/30 bg-red-500/10 p-2.5 text-xs">
-                            <TriangleAlert className="size-4 shrink-0 text-red-500" />
+                          <p className="text-foreground mt-2 flex gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs">
+                            <TriangleAlert className="size-4 shrink-0 text-destructive" />
                             {endpoint.paused_reason === 'gone'
                               ? t('pausedGone')
                               : t('pausedFailing')}
@@ -428,7 +428,7 @@ export function WebhooksSettings() {
                             disabled={busy === endpoint.id}
                             onClick={() => handleDelete(endpoint)}
                             aria-label={t('delete')}
-                            className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive/80"
                           >
                             {busy === endpoint.id ? (
                               <Loader2 className="size-4 animate-spin" />

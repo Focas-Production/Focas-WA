@@ -526,7 +526,7 @@ export function SequenceEditor({ id }: { id: string }) {
                       />
                     )}
                     {late[i] && (
-                      <p className="mt-3 flex gap-2 text-xs text-amber-600 dark:text-amber-400">
+                      <p className="mt-3 flex gap-2 text-xs text-warning">
                         <TriangleAlert className="h-4 w-4 shrink-0" />
                         {t('lateWarning')}
                       </p>

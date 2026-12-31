@@ -183,7 +183,7 @@ export function ChatbotSettings() {
                   />
                 </Field>
                 {hours >= 24 && !!draft.timeout_message?.trim() && (
-                  <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  <p className="text-[11px] text-warning">
                     {t('timerTooLong')}
                   </p>
                 )}
@@ -217,7 +217,7 @@ function Field({
     <div>
       <span className="text-muted-foreground mb-1 block text-xs">{label}</span>
       {children}
-      {error && <p className="mt-1 text-[11px] text-red-500">{error}</p>}
+      {error && <p className="mt-1 text-[11px] text-destructive">{error}</p>}
     </div>
   );
 }

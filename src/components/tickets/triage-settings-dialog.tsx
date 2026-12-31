@@ -277,8 +277,8 @@ export function TriageSettingsDialog({
 }
 
 const RULE_STYLE: Record<string, string> = {
-  high: "border-red-500/40 bg-red-500/10 text-red-500",
-  normal: "border-amber-500/40 bg-amber-500/10 text-amber-500",
+  high: "border-destructive/40 bg-destructive/10 text-destructive",
+  normal: "border-warning/40 bg-warning/10 text-warning",
   low: "border-border bg-muted text-muted-foreground",
   none: "border-dashed border-border text-muted-foreground",
 };

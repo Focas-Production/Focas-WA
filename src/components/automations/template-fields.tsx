@@ -80,7 +80,7 @@ export function TemplateFields({
         </select>
       </label>
       {templates.length === 0 && (
-        <p className="text-xs text-amber-600 dark:text-amber-400">{t('none')}</p>
+        <p className="text-xs text-warning">{t('none')}</p>
       )}
       {picked && (
         <div className="border-border bg-muted/40 max-h-60 overflow-y-auto rounded-lg border p-3 text-[13px] break-words whitespace-pre-wrap">

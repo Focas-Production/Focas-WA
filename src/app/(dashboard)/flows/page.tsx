@@ -33,6 +33,9 @@ import {
 import { GatedButton } from '@/components/ui/gated-button';
 import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
+import { PageHeader } from '@/components/ui/page-header';
+import { PageLoading } from '@/components/ui/page-loading';
+import { EmptyState } from '@/components/ui/empty-state';
 import { useCan } from '@/hooks/use-can';
 import { usePagedList } from '@/hooks/use-pagination';
 import { MAX_IMPORT_BYTES } from '@/lib/flows/transfer';
@@ -183,47 +186,45 @@ export default function ChatbotsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold">{t('title')}</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {t('description')}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <GatedButton
-            canAct={canEdit}
-            gateReason="import chatbots"
-            variant="outline"
-            disabled={busy}
-            onClick={() => fileRef.current?.click()}
-          >
-            <Upload className="h-4 w-4" />
-            {t('import')}
-          </GatedButton>
-          <GatedButton
-            canAct={canEdit}
-            gateReason="create chatbots"
-            onClick={() => setName('')}
-          >
-            <Plus className="h-4 w-4" />
-            {t('newFlow')}
-          </GatedButton>
-        </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json,.json"
-          className="hidden"
-          aria-label={t('import')}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) void importFile(file);
-          }}
-        />
-      </header>
+    <div className="space-y-6">
+      <PageHeader
+        title={t('title')}
+        description={t('description')}
+        actions={
+          <>
+            <GatedButton
+              canAct={canEdit}
+              gateReason="import chatbots"
+              variant="outline"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+            >
+              <Upload className="h-4 w-4" />
+              {t('import')}
+            </GatedButton>
+            <GatedButton
+              canAct={canEdit}
+              gateReason="create chatbots"
+              onClick={() => setName('')}
+            >
+              <Plus className="h-4 w-4" />
+              {t('newFlow')}
+            </GatedButton>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              aria-label={t('import')}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void importFile(file);
+              }}
+            />
+          </>
+        }
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
@@ -269,9 +270,7 @@ export default function ChatbotsPage() {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-20">
-          <Loader2 className="text-muted-foreground h-6 w-6 animate-spin" />
-        </div>
+        <PageLoading />
       ) : tab === 'library' ? (
         <section>
           <p className="text-muted-foreground mb-4 text-sm">
@@ -319,24 +318,21 @@ export default function ChatbotsPage() {
           </div>
         </section>
       ) : flows.length === 0 ? (
-        <div className="border-border bg-card/50 flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
-          <span className="bg-muted flex h-14 w-14 items-center justify-center rounded-full">
-            <Workflow className="text-muted-foreground h-6 w-6" />
-          </span>
-          <h2 className="mt-4 font-medium">{t('emptyTitle')}</h2>
-          <p className="text-muted-foreground mt-1 max-w-md text-sm">
-            {t('emptyDesc')}
-          </p>
-          <GatedButton
-            canAct={canEdit}
-            gateReason="create chatbots"
-            onClick={() => setName('')}
-            className="mt-5"
-          >
-            <Plus className="h-4 w-4" />
-            {t('createFirst')}
-          </GatedButton>
-        </div>
+        <EmptyState
+          icon={Workflow}
+          title={t('emptyTitle')}
+          description={t('emptyDesc')}
+          action={
+            <GatedButton
+              canAct={canEdit}
+              gateReason="create chatbots"
+              onClick={() => setName('')}
+            >
+              <Plus className="h-4 w-4" />
+              {t('createFirst')}
+            </GatedButton>
+          }
+        />
       ) : shown.length === 0 ? (
         <p className="text-muted-foreground py-16 text-center text-sm">
           {t('noMatch', { query: query.trim() })}

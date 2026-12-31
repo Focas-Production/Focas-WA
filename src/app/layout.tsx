@@ -22,16 +22,13 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: {
-    default: "wacrm",
-    template: "%s — wacrm",
+    default: "FOCAS CRM",
+    template: "%s — FOCAS CRM",
   },
-  description: "Self-hostable CRM template for WhatsApp.",
+  description: "WhatsApp inbox, contacts and automation for FOCAS.",
   robots: {
     index: false,
     follow: false,
-  },
-  icons: {
-    icon: [{ url: "/icon" }],
   },
   formatDetection: {
     email: false,

@@ -1,10 +1,10 @@
 "use client"
 
 import { use, useEffect, useState } from "react"
-import { Loader2 } from "lucide-react"
 import { useTranslations } from "next-intl"
 
 import { CommentAutomationEditor } from "@/components/comment-automations/comment-automation-editor"
+import { PageLoading } from "@/components/ui/page-loading"
 import type { CommentAutomation, CommentAutomationInput } from "@/lib/comment-automations/types"
 
 /** DB row → editor state (nullable text fields become ''). */
@@ -59,9 +59,7 @@ export default function EditCommentAutomationPage({ params }: { params: Promise<
   if (error) return <p className="py-16 text-center text-sm text-destructive">{error}</p>
   if (!initial) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      </div>
+      <PageLoading />
     )
   }
   return <CommentAutomationEditor id={id} initial={initial} />

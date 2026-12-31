@@ -200,7 +200,7 @@ export function CommentAutomationEditor({
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-foreground">{id ? t("editTitle") : t("newTitle")}</h1>
+            <h1 className="text-xl leading-8 font-semibold tracking-tight text-foreground sm:text-2xl">{id ? t("editTitle") : t("newTitle")}</h1>
             <p className="text-xs text-muted-foreground">{t("subtitle")}</p>
           </div>
         </div>
@@ -573,8 +573,8 @@ export function CommentAutomationEditor({
           <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("preview")}</div>
           <DmPreview rule={rule} channel={channel?.channel ?? null} accountLabel={accountLabel} />
           {(issues.length > 0 || serverIssues.length > 0) && (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
-              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-300">
+            <div className="rounded-xl border border-warning/30 bg-warning/5 p-3">
+              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-warning">
                 <AlertTriangle className="h-3.5 w-3.5" />
                 {t("issues.title")}
               </div>

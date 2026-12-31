@@ -696,7 +696,7 @@ export function Step2SelectAudience({
                         )}
                       </span>
                       {contact.allow_campaign === false && (
-                        <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-red-400">
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-destructive">
                           <BellOff className="h-3 w-3" />
                           {t('selectAudience.optedOutBadge')}
                         </span>
@@ -746,7 +746,7 @@ export function Step2SelectAudience({
           </div>
 
           {csvError && (
-            <p className="mt-3 text-xs text-red-400">{csvError}</p>
+            <p className="mt-3 text-xs text-destructive">{csvError}</p>
           )}
           {!csvError &&
             audience.csvContacts &&
@@ -849,7 +849,7 @@ export function Step2SelectAudience({
       {/* Exclude list — applies regardless of audience type */}
       <div className="rounded-xl border border-border bg-card/50 p-4">
         <div className="mb-3 flex items-center gap-2">
-          <X className="h-4 w-4 text-red-400" />
+          <X className="h-4 w-4 text-destructive" />
           <p className="text-sm font-medium text-foreground">
             {t('selectAudience.excludeTags')}
           </p>
@@ -866,7 +866,7 @@ export function Step2SelectAudience({
                   onClick={() => toggleExcludeTag(tag.id)}
                   className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium transition-all ${
                     isExcluded
-                      ? 'border-red-500/30 bg-red-500/10 text-red-300'
+                      ? 'border-destructive/30 bg-destructive/10 text-destructive'
                       : 'border-border bg-muted text-muted-foreground hover:border-border'
                   }`}
                 >
@@ -901,7 +901,7 @@ export function Step2SelectAudience({
         ) : null}
         {!loadingCount && estimatedCount !== null && optedOutCount > 0 && (
           <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
-            <BellOff className="h-3.5 w-3.5 text-red-400" />
+            <BellOff className="h-3.5 w-3.5 text-destructive" />
             {t('selectAudience.optedOutSkipped', { count: optedOutCount })}
           </div>
         )}
@@ -924,7 +924,7 @@ export function Step2SelectAudience({
         <Button
           onClick={onNext}
           disabled={!isValid}
-          className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          className="bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
         >
           {t('next')}
           <ArrowRight className="h-4 w-4" />

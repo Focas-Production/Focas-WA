@@ -67,7 +67,7 @@ export function CallButton({ contact }: { contact: CallContact }) {
         disabled={checking}
         aria-label={t('call')}
         title={t('call')}
-        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-emerald-600 transition-colors hover:bg-muted disabled:opacity-60 dark:text-emerald-400"
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-success transition-colors hover:bg-muted disabled:opacity-60"
       >
         {checking ? <Loader2 className="size-4 animate-spin" /> : <Phone className="size-4" />}
       </button>

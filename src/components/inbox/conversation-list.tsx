@@ -50,7 +50,7 @@ interface ConversationListProps {
 
 const STATUS_COLORS: Record<ConversationStatus, string> = {
   open: "bg-primary",
-  pending: "bg-amber-500",
+  pending: "bg-warning",
   closed: "bg-muted-foreground",
 };
 
@@ -91,7 +91,8 @@ export function ConversationList({
   const [tags, setTags] = useState<Tag[]>([]);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [selectedCompany, setSelectedCompany] = useState<string | null>(null);
-  const [channelFilter, setChannelFilter] = useState<ConversationChannel | "all">("all");
+  // The inbox opens on WhatsApp; other channels are a pick away.
+  const [channelFilter, setChannelFilter] = useState<ConversationChannel | "all">("whatsapp");
 
   const requested = useMemo<ChatFilters>(
     () => ({
@@ -201,8 +202,8 @@ export function ConversationList({
   }, []);
 
   // Options for the company and channel pickers, from all chats rather than
-  // the loaded ones. The channel picker only shows once a second channel
-  // (Instagram / Messenger) is in play.
+  // the loaded ones. The channel picker only shows once a channel
+  // besides WhatsApp (Instagram / Messenger) is in play.
   const [companies, setCompanies] = useState<string[]>([]);
   const [channels, setChannels] = useState<ConversationChannel[]>([]);
   useEffect(() => {
@@ -319,7 +320,7 @@ export function ConversationList({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {(channels.length > 1 || channelFilter !== "all") && (
+          {channels.some((ch) => ch !== "whatsapp") && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 className={cn(
@@ -568,7 +569,7 @@ function ConversationItem({
       onClick={handleClick}
       className={cn(
         "flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/50",
-        isActive && "border-l-2 border-primary bg-muted/70"
+        isActive && "bg-primary-soft shadow-[inset_2px_0_0_var(--primary)] hover:bg-primary-soft"
       )}
     >
       {/* Avatar */}
@@ -604,7 +605,7 @@ function ConversationItem({
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
             {conversation.unread_count > 0 && (
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-unread px-1 text-[10px] font-bold text-unread-foreground">
                 {conversation.unread_count}
               </span>
             )}

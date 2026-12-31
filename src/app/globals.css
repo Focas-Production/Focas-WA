@@ -2,7 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+/* Dark mode is set by `data-mode` on <html> (see use-theme), not a class. */
+@custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
 
 @theme inline {
   --color-background: var(--background);
@@ -45,9 +46,24 @@
    * --card-2) as Tailwind utilities: bg-card-2, bg-primary-soft,
    * bg-primary-soft-2, hover:bg-primary-hover. */
   --color-card-2: var(--card-2);
+  --color-unread: var(--unread);
+  --color-unread-foreground: var(--unread-foreground);
   --color-primary-hover: var(--primary-hover);
   --color-primary-soft: var(--primary-soft);
   --color-primary-soft-2: var(--primary-soft-2);
+  /* Text in the accent / danger colour uses a shade readable on every
+   * surface; fills keep the brand shade. */
+  --text-color-primary: var(--primary-text);
+  --text-color-destructive: var(--destructive-text);
+  --text-color-success: var(--success-text);
+  --text-color-warning: var(--warning-text);
+  --text-color-info: var(--info-text);
+  /* Status colours: fills and tints (`bg-x/10`); `text-x` uses the shades above. */
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --shadow-card: var(--elevation-card);
+  --shadow-overlay: var(--elevation-overlay);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -72,7 +88,7 @@
  * --sidebar-ring) live in the ACCENT blocks. They set disjoint
  * variables, so cascade order between them doesn't matter.
  *
- * `:root` carries the dark-mode + violet defaults so a visitor
+ * `:root` carries the dark-mode defaults; <html> ships with the default accent, so a visitor
  * renders correctly before JS runs; the boot script in
  * layout.tsx replays the saved mode + accent before first paint.
  *
@@ -88,18 +104,29 @@
 
 :root,
 html[data-mode="dark"] {
-  --background: oklch(0.13 0.01 260);
+  color-scheme: dark;
+  --success: oklch(0.77 0.15 160);
+  --warning: oklch(0.81 0.14 78);
+  --info: oklch(0.74 0.13 250);
+  --success-text: var(--success);
+  --warning-text: var(--warning);
+  --info-text: var(--info);
+  --destructive-text: oklch(0.72 0.17 22);
+  --scrollbar: oklch(0.36 0.01 260);
+  --elevation-card: 0 1px 2px oklch(0 0 0 / 0.25);
+  --elevation-overlay: 0 16px 40px -8px oklch(0 0 0 / 0.6), 0 4px 12px oklch(0 0 0 / 0.35);
+  --background: oklch(0.15 0.008 265);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.18 0.01 260);
-  --card-2: oklch(0.205 0.01 260);
+  --card: oklch(0.185 0.009 265);
+  --card-2: oklch(0.21 0.009 265);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.18 0.01 260);
+  --popover: oklch(0.21 0.01 265);
   --popover-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.22 0.01 260);
+  --secondary: oklch(0.25 0.01 265);
   --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.22 0.01 260);
-  --muted-foreground: oklch(0.65 0.01 260);
-  --accent: oklch(0.22 0.01 260);
+  --muted: oklch(0.235 0.01 265);
+  --muted-foreground: oklch(0.71 0.012 260);
+  --accent: oklch(0.27 0.012 265);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.28 0.01 260);
@@ -109,7 +136,7 @@ html[data-mode="dark"] {
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
-  --sidebar: oklch(0.16 0.01 260);
+  --sidebar: oklch(0.165 0.008 265);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(0.22 0.01 260);
   --sidebar-accent-foreground: oklch(0.985 0 0);
@@ -117,7 +144,18 @@ html[data-mode="dark"] {
 }
 
 html[data-mode="light"] {
-  --background: oklch(0.99 0.002 260);
+  color-scheme: light;
+  --success: oklch(0.68 0.15 160);
+  --warning: oklch(0.75 0.16 70);
+  --info: oklch(0.62 0.18 257);
+  --success-text: oklch(0.49 0.11 160);
+  --warning-text: oklch(0.51 0.115 62);
+  --info-text: oklch(0.5 0.17 257);
+  --destructive-text: oklch(0.53 0.21 27);
+  --scrollbar: oklch(0.8 0.008 260);
+  --elevation-card: 0 1px 2px oklch(0.3 0.02 260 / 0.06);
+  --elevation-overlay: 0 16px 40px -8px oklch(0.3 0.03 260 / 0.22), 0 4px 12px oklch(0.3 0.03 260 / 0.08);
+  --background: oklch(0.98 0.003 260);
   --foreground: oklch(0.21 0.01 260);
   --card: oklch(1 0 0);
   --card-2: oklch(0.985 0.002 260);
@@ -127,7 +165,7 @@ html[data-mode="light"] {
   --secondary: oklch(0.967 0.003 260);
   --secondary-foreground: oklch(0.25 0.01 260);
   --muted: oklch(0.967 0.003 260);
-  --muted-foreground: oklch(0.52 0.015 260);
+  --muted-foreground: oklch(0.49 0.018 260);
   --accent: oklch(0.96 0.004 260);
   --accent-foreground: oklch(0.25 0.01 260);
   --destructive: oklch(0.577 0.245 27.325);
@@ -138,7 +176,7 @@ html[data-mode="light"] {
   --chart-4: oklch(0.8 0.04 260);
   --chart-5: oklch(0.87 0.03 260);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0.002 260);
+  --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.21 0.01 260);
   --sidebar-accent: oklch(0.96 0.004 260);
   --sidebar-accent-foreground: oklch(0.25 0.01 260);
@@ -148,6 +186,43 @@ html[data-mode="light"] {
 /* ---- ACCENT: primary color ---- */
 
 :root,
+/* Unread counts follow the accent unless a theme picks its own colour.
+ * Incoming messages are blue on charts, except in the blue themes. */
+:root {
+  --chart-incoming: #3b82f6;
+  --unread: var(--primary);
+  --unread-foreground: var(--primary-foreground);
+}
+
+/* FOCAS logo navy and green. The navy vanishes on dark surfaces, so
+ * dark mode lifts it; the green is deepened so white text is readable. */
+html[data-theme="focas"] {
+  --primary: #0f0099;
+  --primary-foreground: #fff;
+  --primary-hover: #2a1fc4;
+  --primary-soft: rgb(15 0 153 / 0.08);
+  --primary-soft-2: rgb(15 0 153 / 0.15);
+  --ring: #0f0099;
+  --chart-1: #0f0099;
+  --chart-2: #09b708;
+  --chart-incoming: #09b708;
+  --sidebar-primary: #0f0099;
+  --sidebar-primary-foreground: #fff;
+  --sidebar-ring: #0f0099;
+  --unread: #078006;
+  --unread-foreground: #fff;
+}
+html[data-theme="focas"][data-mode="dark"] {
+  --primary: #3b35e0;
+  --primary-hover: #544ff0;
+  --primary-soft: rgb(84 79 240 / 0.18);
+  --primary-soft-2: rgb(84 79 240 / 0.28);
+  --ring: #6f6bff;
+  --chart-1: #6f6bff;
+  --sidebar-primary: #3b35e0;
+  --sidebar-ring: #6f6bff;
+}
+
 html[data-theme="violet"] {
   --primary: oklch(0.526 0.247 293);
   --primary-foreground: oklch(0.985 0 0);
@@ -184,6 +259,7 @@ html[data-theme="cobalt"] {
   --ring: oklch(0.585 0.2 254);
   --chart-1: oklch(0.585 0.2 254);
   --chart-2: oklch(0.7 0.15 220);
+  --chart-incoming: #09b708;
   --sidebar-primary: oklch(0.585 0.2 254);
   --sidebar-primary-foreground: oklch(0.985 0 0);
   --sidebar-ring: oklch(0.585 0.2 254);
@@ -217,14 +293,51 @@ html[data-theme="rose"] {
   --sidebar-ring: oklch(0.645 0.22 16);
 }
 
+/* Accent shade for text, per mode: lifted on dark, deepened on light. */
+html[data-mode="dark"] {
+  --primary-text: color-mix(in oklch, var(--primary) 62%, white);
+}
+html[data-mode="light"] {
+  --primary-text: color-mix(in oklch, var(--primary) 88%, black);
+}
+html[data-mode="light"]:is([data-theme="amber"], [data-theme="emerald"]) {
+  --primary-text: color-mix(in oklch, var(--primary) 68%, black);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar) transparent;
   }
   body {
     @apply bg-background text-foreground;
   }
   html {
     @apply font-sans;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  /* Raw buttons and links get the same keyboard focus as the components. */
+  :where(a, button, [role="tab"]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

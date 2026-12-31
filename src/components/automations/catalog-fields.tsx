@@ -97,7 +97,7 @@ export function CatalogFields({
             {t('products', { count: chosen.length, max: MAX_CATALOG_PRODUCTS })}
           </legend>
           {all.length === 0 ? (
-            <p className="text-xs text-amber-600 dark:text-amber-400">{t('noProducts')}</p>
+            <p className="text-xs text-warning">{t('noProducts')}</p>
           ) : (
             <>
               {all.length > 8 && (
@@ -142,7 +142,7 @@ export function CatalogFields({
             </>
           )}
           {all.length > 0 && !products.some((p) => p.catalog_id) && (
-            <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{t('noCatalogId')}</p>
+            <p className="mt-1 text-xs text-warning">{t('noCatalogId')}</p>
           )}
           <Link
             href="/settings?tab=products"

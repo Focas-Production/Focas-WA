@@ -250,7 +250,7 @@ export function PairRows({
               size="sm"
               aria-label={`${removeLabel}: ${title} ${i + 1}`}
               onClick={() => onChange(rows.filter((_, j) => j !== i))}
-              className="shrink-0 text-red-400 hover:bg-red-500/10 hover:text-red-300"
+              className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive/80"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </Button>

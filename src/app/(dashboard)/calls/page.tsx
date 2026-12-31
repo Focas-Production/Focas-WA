@@ -3,13 +3,16 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Loader2 } from 'lucide-react';
+import { Phone } from 'lucide-react';
 
 import { CallButton } from '@/components/calls/call-button';
 import { CallListItem } from '@/components/calls/call-list-item';
 import { useCalling } from '@/components/calls/call-provider';
 import { Card } from '@/components/ui/card';
 import { Pagination } from '@/components/ui/pagination';
+import { PageHeader } from '@/components/ui/page-header';
+import { PageLoading } from '@/components/ui/page-loading';
+import { EmptyState } from '@/components/ui/empty-state';
 import { useAuth } from '@/hooks/use-auth';
 import { usePagination } from '@/hooks/use-pagination';
 import type { WhatsAppCall } from '@/lib/calls/types';
@@ -60,20 +63,18 @@ export default function CallsPage() {
 
   if (!available || (!calls && !error)) {
     return (
-      <div className="flex justify-center py-16">
-        <Loader2 className="size-5 animate-spin text-primary" />
-      </div>
+      <PageLoading />
     );
   }
 
   return (
     <div>
-      <h1 className="text-2xl font-bold tracking-tight text-foreground">{t('title')}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">{t('pageDesc')}</p>
-      {error ? <p className="mt-6 text-sm text-red-500">{error}</p> : null}
-      {calls?.length === 0 ? (
-        <p className="mt-6 text-sm text-muted-foreground">{t('empty')}</p>
-      ) : null}
+      <PageHeader
+        title={t('title')}
+        description={t('pageDesc')}
+      />
+      {error ? <p className="mt-6 text-sm text-destructive">{error}</p> : null}
+      {calls?.length === 0 ? <EmptyState icon={Phone} title={t('empty')} className="mt-6" /> : null}
       {calls?.length ? (
         <Card className="mt-6 gap-0 divide-y divide-border py-0">
           {calls.map((call) => (

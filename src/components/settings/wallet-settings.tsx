@@ -382,7 +382,7 @@ export function WalletSettings() {
           }
         },
         modal: { ondismiss: () => setTopupBusy(false) },
-        theme: { color: '#7c3aed' },
+        theme: { color: '#0f0099' },
       });
       rzp.open();
     } catch (err) {
@@ -488,9 +488,9 @@ export function WalletSettings() {
     WalletTx['type'],
     { icon: typeof ArrowUpRight; className: string; sign: string }
   > = {
-    credit: { icon: ArrowDownLeft, className: 'text-emerald-500', sign: '+' },
-    refund: { icon: RotateCcw, className: 'text-amber-500', sign: '+' },
-    debit: { icon: ArrowUpRight, className: 'text-red-400', sign: '−' },
+    credit: { icon: ArrowDownLeft, className: 'text-success', sign: '+' },
+    refund: { icon: RotateCcw, className: 'text-warning', sign: '+' },
+    debit: { icon: ArrowUpRight, className: 'text-destructive', sign: '−' },
   };
 
   if (loading) {
@@ -520,7 +520,7 @@ export function WalletSettings() {
               {info ? formatMoney(info.balance_paise, currency) : '—'}
             </p>
             {lowBalance && (
-              <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-500">
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-warning">
                 <AlertTriangle className="h-3.5 w-3.5" />
                 {t('balance.lowWarning', {
                   threshold: info
@@ -577,7 +577,7 @@ export function WalletSettings() {
             <Button
               onClick={handleRazorpayTopup}
               disabled={topupBusy || !info?.razorpay_configured}
-              className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
             >
               {topupBusy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -619,17 +619,17 @@ export function WalletSettings() {
           <p className="mt-2 text-xs">
             {info?.manual_credit_otp ? (
               info.manual_credit_phone_valid ? (
-                <span className="text-emerald-500">
+                <span className="text-success">
                   {t('approver.active', {
                     label: info.manual_credit_label ?? 'Approver',
                     hint: info.manual_credit_phone_hint ?? '',
                   })}
                 </span>
               ) : (
-                <span className="text-red-400">{t('approver.invalidPhone')}</span>
+                <span className="text-destructive">{t('approver.invalidPhone')}</span>
               )
             ) : (
-              <span className="text-amber-500">{t('approver.inactive')}</span>
+              <span className="text-warning">{t('approver.inactive')}</span>
             )}
           </p>
           <p className="mt-1 text-[11px] text-muted-foreground">
@@ -876,7 +876,7 @@ export function WalletSettings() {
               <Button
                 onClick={handleRequestApproval}
                 disabled={manualBusy}
-                className="bg-primary text-primary-foreground hover:bg-primary/90"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 {manualBusy && <Loader2 className="h-4 w-4 animate-spin" />}
                 {t('manual.requestApproval')}
@@ -889,7 +889,7 @@ export function WalletSettings() {
                   (manualStep === 'code' &&
                     !/^\d{6}$/.test(manualCode.replace(/\D+/g, '')))
                 }
-                className="bg-primary text-primary-foreground hover:bg-primary/90"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 {manualBusy && <Loader2 className="h-4 w-4 animate-spin" />}
                 {t('manual.confirm')}

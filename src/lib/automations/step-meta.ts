@@ -72,10 +72,10 @@ export const STEP_GROUPS: { key: StepGroup; steps: AutomationStepType[] }[] = [
 
 /** Tailwind classes for the tinted icon box, per group. */
 export const GROUP_ICON_CLASS: Record<StepGroup, string> = {
-  messages: 'bg-emerald-500/10 text-emerald-500',
-  contact: 'bg-amber-500/10 text-amber-500',
-  conversation: 'bg-sky-500/10 text-sky-500',
-  flow: 'bg-violet-500/10 text-violet-500',
+  messages: 'bg-success/10 text-success',
+  contact: 'bg-warning/10 text-warning',
+  conversation: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+  flow: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
   advanced: 'bg-slate-500/10 text-slate-500',
 }
 
@@ -106,4 +106,4 @@ export const TRIGGER_ICON: Record<AutomationTriggerType, LucideIcon> = {
   time_based: Clock,
 }
 
-export const TRIGGER_ICON_CLASS = 'bg-blue-500/10 text-blue-500'
+export const TRIGGER_ICON_CLASS = 'bg-info/10 text-info'

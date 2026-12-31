@@ -40,7 +40,7 @@ export interface ChatbotStats {
 
 const STATUS_CLASS: Record<ChatbotRow['status'], string> = {
   draft: 'bg-muted text-muted-foreground',
-  active: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+  active: 'bg-success/10 text-success',
   archived: 'bg-muted/50 text-muted-foreground',
 };
 const STATUS_KEY = {

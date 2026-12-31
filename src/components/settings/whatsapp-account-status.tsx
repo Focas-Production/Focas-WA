@@ -39,9 +39,9 @@ function toQuality(rating: string | null | undefined): Quality {
 }
 
 const QUALITY_STYLES: Record<Quality, string> = {
-  high: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
-  medium: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30',
-  low: 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30',
+  high: 'bg-success/15 text-success border-success/30',
+  medium: 'bg-warning/15 text-warning border-warning/30',
+  low: 'bg-destructive/15 text-destructive border-destructive/30',
   unknown: 'bg-muted text-muted-foreground border-border',
 };
 
@@ -146,7 +146,7 @@ export function WhatsAppAccountStatus() {
                   className={cn(
                     'rounded-lg border p-4 space-y-2',
                     isCurrent
-                      ? 'border-emerald-500/50 bg-emerald-500/10 border-l-4'
+                      ? 'border-success/50 bg-success/10 border-l-4'
                       : 'border-border bg-card'
                   )}
                 >
@@ -154,7 +154,7 @@ export function WhatsAppAccountStatus() {
                     className={cn(
                       'inline-block rounded px-2 py-0.5 text-[11px] font-medium',
                       isCurrent
-                        ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                        ? 'bg-success/20 text-success'
                         : 'invisible'
                     )}
                   >
@@ -171,9 +171,9 @@ export function WhatsAppAccountStatus() {
             })}
           </div>
           {current === undefined && (
-            <p className="text-xs text-amber-600 dark:text-amber-400">{t('tierUnknown')}</p>
+            <p className="text-xs text-warning">{t('tierUnknown')}</p>
           )}
-          <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-foreground">
+          <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-foreground">
             {t('serviceNote')}
           </p>
         </CardContent>
@@ -206,7 +206,7 @@ export function WhatsAppAccountStatus() {
             <li>{t('qualityTip3')}</li>
           </ul>
           {quality === 'low' || quality === 'medium' ? (
-            <p className="text-amber-600 dark:text-amber-400">{t('qualityWarning')}</p>
+            <p className="text-warning">{t('qualityWarning')}</p>
           ) : null}
         </CardContent>
       </Card>

@@ -50,7 +50,7 @@ function renderLeaf(text: string, keyPrefix: string): ReactNode[] {
     out.push(
       <span
         key={`${keyPrefix}-v${start}`}
-        className="rounded bg-emerald-500/15 px-0.5 font-medium text-emerald-700 dark:text-emerald-300"
+        className="rounded bg-success/15 px-0.5 font-medium text-success"
       >
         {m[0]}
       </span>,

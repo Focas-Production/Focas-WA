@@ -175,7 +175,7 @@ export function FormEditor({ id, initialTab }: { id: string; initialTab: Tab }) 
   const spin = (what: string) => busy === what && <Loader2 className="h-4 w-4 animate-spin" />;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
+    <div className="mx-auto max-w-6xl space-y-5">
       <header className="flex flex-wrap items-center gap-3">
         <Link
           href="/whatsapp-flows"
@@ -184,7 +184,7 @@ export function FormEditor({ id, initialTab }: { id: string; initialTab: Tab }) 
         >
           <ArrowLeft className="h-4 w-4" />
         </Link>
-        <h1 className="min-w-0 truncate text-lg font-semibold">{basics.name || form.name}</h1>
+        <h1 className="min-w-0 truncate text-xl leading-8 font-semibold tracking-tight sm:text-2xl">{basics.name || form.name}</h1>
         <StatusChip status={form.status} />
         {canEdit && (
           <div className="ml-auto flex flex-wrap gap-2">

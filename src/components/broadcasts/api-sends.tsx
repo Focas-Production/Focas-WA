@@ -218,7 +218,7 @@ export function ApiSends() {
                     </TableCell>
                     <TableCell className="text-xs whitespace-normal">
                       {s.status === 'failed' ? (
-                        <p className="min-w-56 text-red-500">
+                        <p className="min-w-56 text-destructive">
                           {s.error ? (
                             <FailureReason error={s.error} />
                           ) : (

@@ -19,9 +19,9 @@ import { PostThumb, StatTile, percent } from "@/components/comment-automations/s
 
 const STATUS_CLASS: Record<CommentEventStatus, string> = {
   completed: "border-primary/30 bg-primary/10 text-primary",
-  partial: "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300",
+  partial: "border-warning/30 bg-warning/10 text-warning",
   failed: "border-destructive/30 bg-destructive/10 text-destructive",
-  retry: "border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-300",
+  retry: "border-info/30 bg-info/10 text-info",
   processing: "border-border bg-muted text-muted-foreground",
   skipped: "border-border bg-muted text-muted-foreground",
 }
@@ -103,7 +103,7 @@ export default function CommentAutomationActivityPage({ params }: { params: Prom
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-foreground">{t("title")}</h1>
+            <h1 className="text-xl leading-8 font-semibold tracking-tight text-foreground sm:text-2xl">{t("title")}</h1>
             <p className="text-xs text-muted-foreground">{rule?.name ?? "…"}</p>
           </div>
         </div>

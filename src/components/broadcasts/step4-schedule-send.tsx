@@ -225,13 +225,13 @@ export function Step4ScheduleSend({
           </div>
           <div>
             <p className="text-xs text-muted-foreground">{t('scheduleSend.walletBalance')}</p>
-            <p className={`font-medium ${insufficientFunds ? 'text-red-400' : 'text-foreground'}`}>
+            <p className={`font-medium ${insufficientFunds ? 'text-destructive' : 'text-foreground'}`}>
               {walletBalancePaise !== null ? formatINR(walletBalancePaise) : '—'}
             </p>
           </div>
         </div>
         {insufficientFunds && (
-          <p className="flex items-center gap-1.5 text-xs text-amber-500">
+          <p className="flex items-center gap-1.5 text-xs text-warning">
             <AlertTriangle className="h-3.5 w-3.5" />
             {t('scheduleSend.insufficientFunds')}
           </p>
@@ -285,7 +285,7 @@ export function Step4ScheduleSend({
               className="h-9 rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
             />
             {scheduleInvalid && (
-              <p className="mt-1.5 text-xs text-red-400">
+              <p className="mt-1.5 text-xs text-destructive">
                 {t('scheduleSend.scheduleTooSoon')}
               </p>
             )}
@@ -341,7 +341,7 @@ export function Step4ScheduleSend({
             render={
               <Button
                 disabled={!name.trim() || isProcessing || scheduleInvalid}
-                className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
               />
             }
           >
@@ -398,7 +398,7 @@ export function Step4ScheduleSend({
                       : undefined,
                   );
                 }}
-                className="bg-primary text-primary-foreground hover:bg-primary/90"
+                className="bg-primary text-primary-foreground hover:bg-primary-hover"
               >
                 {sendMode === 'schedule' ? (
                   <CalendarClock className="h-4 w-4" />

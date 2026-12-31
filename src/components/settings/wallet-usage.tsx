@@ -249,13 +249,13 @@ export function WalletUsage({
       hint: t('usage.tiles.refundedHint', {
         count: formatCount(totals?.refunded_messages ?? 0),
       }),
-      className: 'text-amber-500',
+      className: 'text-warning',
     },
     {
       label: t('usage.tiles.added'),
       value: formatMoney(totals?.credit_paise ?? 0, currency),
       hint: t('usage.tiles.addedHint'),
-      className: 'text-emerald-500',
+      className: 'text-success',
     },
   ];
 
@@ -325,7 +325,7 @@ export function WalletUsage({
       </div>
 
       {failed ? (
-        <p className="mt-4 text-sm text-red-400">{t('usage.loadError')}</p>
+        <p className="mt-4 text-sm text-destructive">{t('usage.loadError')}</p>
       ) : data && data.rows.length === 0 && !loading ? (
         <p className="mt-4 text-sm text-muted-foreground">{t('usage.empty')}</p>
       ) : (
@@ -385,12 +385,12 @@ export function WalletUsage({
                     <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums text-muted-foreground">
                       {formatMoney(r.debit_paise, currency)}
                     </td>
-                    <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums text-amber-500">
+                    <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums text-warning">
                       {r.refund_paise > 0 ? `+${formatMoney(r.refund_paise, currency)}` : '—'}
                     </td>
                     <td className="whitespace-nowrap py-2.5 pr-3 text-right font-medium tabular-nums text-foreground">
                       {group === 'source' && r.credit_paise > 0 ? (
-                        <span className="text-emerald-500">
+                        <span className="text-success">
                           +{formatMoney(r.credit_paise, currency)}
                         </span>
                       ) : (

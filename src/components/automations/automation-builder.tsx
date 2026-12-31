@@ -723,7 +723,7 @@ export function AutomationBuilder({ initial }: { initial: BuilderInitial }) {
         <Button
           onClick={save}
           disabled={saving}
-          className="bg-primary text-primary-foreground hover:bg-primary/90"
+          className="bg-primary text-primary-foreground hover:bg-primary-hover"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           {isEditing ? t("save") : t("saveDraft")}
@@ -868,7 +868,7 @@ function Chip({ children, color }: { children: ReactNode; color?: string }) {
 /** Shown in a summary when a required setting is still empty. */
 function MissingChip({ children }: { children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-400">
+    <span className="inline-flex items-center gap-1 rounded-md bg-warning/10 px-2 py-0.5 font-medium text-warning">
       <AlertCircle className="h-3 w-3" />
       {children}
     </span>
@@ -1761,14 +1761,14 @@ function BranchColumn({
     <div
       className={cn(
         "flex flex-col gap-3 rounded-xl border border-dashed p-3",
-        tone === "yes" ? "border-emerald-500/40 bg-emerald-500/5" : "border-rose-500/40 bg-rose-500/5",
+        tone === "yes" ? "border-success/40 bg-success/5" : "border-rose-500/40 bg-rose-500/5",
       )}
     >
       <span
         className={cn(
           "self-start rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
           tone === "yes"
-            ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+            ? "bg-success/15 text-success"
             : "bg-rose-500/15 text-rose-600 dark:text-rose-400",
         )}
       >
@@ -2059,7 +2059,7 @@ function StepEditor({
             {id && !picked && <option value={id}>{t("deletedItem")}</option>}
           </select>
           {picked && picked.status !== "active" && (
-            <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="mt-1 text-[11px] text-warning">
               {t("config.flowInactiveWarning")}
             </p>
           )}
@@ -2091,7 +2091,7 @@ function StepEditor({
             {id && !picked && <option value={id}>{t("deletedItem")}</option>}
           </select>
           {starts && picked && !picked.is_active && (
-            <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="mt-1 text-[11px] text-warning">
               {t("config.sequenceOffWarning")}
             </p>
           )}
@@ -2122,7 +2122,7 @@ function StepEditor({
             )}
           </select>
           {aiAgents.some((a) => a.id === cfg.ai_agent_id && !a.is_active) && (
-            <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="mt-1 text-[11px] text-warning">
               {t("config.aiAgentOffWarning")}
             </p>
           )}
@@ -2451,7 +2451,7 @@ function ConditionEditor({
               ))}
             </select>
             {!timezone && (
-              <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+              <p className="mt-1 text-[11px] text-warning">
                 {t("config.timezoneMissing")}
               </p>
             )}

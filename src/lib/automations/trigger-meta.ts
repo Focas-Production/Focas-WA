@@ -9,15 +9,15 @@ export interface TriggerMeta {
 export const TRIGGER_META: Record<AutomationTriggerType, TriggerMeta> = {
   new_message_received: {
     label: 'New Message',
-    pillClass: 'border-blue-500/30 bg-blue-500/10 text-blue-300',
+    pillClass: 'border-info/30 bg-info/10 text-info',
   },
   first_inbound_message: {
     label: 'First Message from Contact',
-    pillClass: 'border-teal-500/30 bg-teal-500/10 text-teal-300',
+    pillClass: 'border-teal-500/30 bg-teal-500/10 text-teal-600 dark:text-teal-400',
   },
   keyword_match: {
     label: 'Keyword Match',
-    pillClass: 'border-purple-500/30 bg-purple-500/10 text-purple-300',
+    pillClass: 'border-purple-500/30 bg-purple-500/10 text-purple-600 dark:text-purple-400',
   },
   new_contact_created: {
     label: 'New Contact',
@@ -25,11 +25,11 @@ export const TRIGGER_META: Record<AutomationTriggerType, TriggerMeta> = {
   },
   conversation_assigned: {
     label: 'Conversation Assigned',
-    pillClass: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300',
+    pillClass: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-600 dark:text-cyan-400',
   },
   tag_added: {
     label: 'Tag Added',
-    pillClass: 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+    pillClass: 'border-warning/30 bg-warning/10 text-warning',
   },
   time_based: {
     label: 'Time-Based',
@@ -37,7 +37,7 @@ export const TRIGGER_META: Record<AutomationTriggerType, TriggerMeta> = {
   },
   interactive_reply: {
     label: 'Button / List Reply',
-    pillClass: 'border-pink-500/30 bg-pink-500/10 text-pink-300',
+    pillClass: 'border-pink-500/30 bg-pink-500/10 text-pink-600 dark:text-pink-400',
   },
 }
 

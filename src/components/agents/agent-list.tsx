@@ -8,7 +8,6 @@ import {
   ChevronRight,
   FileText,
   Languages,
-  Loader2,
   Pencil,
   Plus,
   Search,
@@ -20,6 +19,8 @@ import { toast } from 'sonner';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { PageLoading } from '@/components/ui/page-loading';
+import { EmptyState } from '@/components/ui/empty-state';
 import { languageName, type AiAgent } from '@/lib/ai/agents';
 import { cn } from '@/lib/utils';
 
@@ -119,9 +120,7 @@ export function AgentList({ canEdit }: { canEdit: boolean }) {
   }
   if (!agents) {
     return (
-      <div className="flex justify-center py-20">
-        <Loader2 className="text-muted-foreground h-6 w-6 animate-spin" />
-      </div>
+      <PageLoading />
     );
   }
 
@@ -134,16 +133,12 @@ export function AgentList({ canEdit }: { canEdit: boolean }) {
 
   if (agents.length === 0) {
     return (
-      <div className="border-border bg-card/50 flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
-        <span className="bg-primary-soft text-primary flex h-14 w-14 items-center justify-center rounded-full">
-          <Bot className="h-6 w-6" />
-        </span>
-        <h2 className="mt-4 font-medium">{t('emptyTitle')}</h2>
-        <p className="text-muted-foreground mt-1 mb-5 max-w-md text-sm">
-          {t('emptyDesc')}
-        </p>
-        {createLink}
-      </div>
+      <EmptyState
+        icon={Bot}
+        title={t('emptyTitle')}
+        description={t('emptyDesc')}
+        action={createLink}
+      />
     );
   }
 
@@ -193,7 +188,7 @@ export function AgentList({ canEdit }: { canEdit: boolean }) {
                     className={cn(
                       'text-xs',
                       agent.is_active
-                        ? 'text-emerald-600 dark:text-emerald-400'
+                        ? 'text-success'
                         : 'text-muted-foreground'
                     )}
                   >

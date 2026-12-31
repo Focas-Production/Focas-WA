@@ -13,6 +13,8 @@ import { MaterialSelect } from "@/components/reply-materials/material-select"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { PageHeader } from "@/components/ui/page-header"
+import { PageLoading } from "@/components/ui/page-loading"
 import {
   DEFAULT_ACTION_CHANNELS,
   REPLY_ACTIONS,
@@ -93,9 +95,7 @@ export default function DefaultActionsPage() {
   }
   if (!draft) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      </div>
+      <PageLoading />
     )
   }
 
@@ -137,11 +137,15 @@ export default function DefaultActionsPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-24">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">{t("title")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
-        {!canEdit && <p className="mt-2 text-sm text-amber-600 dark:text-amber-400">{t("readOnly")}</p>}
-      </div>
+      <PageHeader
+        title={t("title")}
+        description={
+          <>
+            {t("subtitle")}
+            {!canEdit && <p className="mt-2 text-sm text-warning">{t("readOnly")}</p>}
+          </>
+        }
+      />
 
       <WorkingHoursCard
         settings={draft}
@@ -215,7 +219,7 @@ export default function DefaultActionsPage() {
                     {t("alwaysOffHours")}
                   </label>
                   {!draft.working_hours && (
-                    <p className="text-xs text-amber-600 dark:text-amber-400">{t("needsHours")}</p>
+                    <p className="text-xs text-warning">{t("needsHours")}</p>
                   )}
                 </>
               )}

@@ -13,6 +13,7 @@ import { Step4ScheduleSend } from '@/components/broadcasts/step4-schedule-send';
 import { useBroadcastSending } from '@/hooks/use-broadcast-sending';
 import { Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { PageHeader } from '@/components/ui/page-header';
 
 const steps = [
   { label: 'template', key: 'template' },
@@ -222,12 +223,10 @@ function NewBroadcastPageInner() {
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">{t('title')}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t('subtitle')}
-        </p>
-      </div>
+      <PageHeader
+        title={t('title')}
+        description={t('subtitle')}
+      />
 
       {/* Step Indicator */}
       <div className="flex items-center justify-between">

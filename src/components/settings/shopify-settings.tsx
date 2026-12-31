@@ -289,7 +289,7 @@ export function ShopifySettings() {
         description={t('description')}
         action={
           connected ? (
-            <Badge className="border-emerald-500/30 bg-emerald-500/10 text-[10px] tracking-wide text-emerald-400 uppercase">
+            <Badge className="border-success/30 bg-success/10 text-[10px] tracking-wide text-success uppercase">
               {t('connectedBadge')}
             </Badge>
           ) : undefined
@@ -391,7 +391,7 @@ export function ShopifySettings() {
           </div>
 
           {templates.length === 0 && (
-            <p className="text-xs text-amber-400">{t('noTemplates')}</p>
+            <p className="text-xs text-warning">{t('noTemplates')}</p>
           )}
 
           {SHOPIFY_TOPICS.map((topic) => {
@@ -491,7 +491,7 @@ export function ShopifySettings() {
               variant="outline"
               onClick={handleDisconnect}
               disabled={disconnecting}
-              className="border-red-500/40 bg-red-500/10 text-red-300 hover:border-red-500/60 hover:bg-red-500/20 hover:text-red-200"
+              className="border-destructive/40 bg-destructive/10 text-destructive hover:border-destructive/60 hover:bg-destructive/20 hover:text-destructive/80"
             >
               {disconnecting ? (
                 <Loader2 className="size-4 animate-spin" />

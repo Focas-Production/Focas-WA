@@ -174,7 +174,7 @@ export function SequenceContacts({
                   {row.contact?.phone} · {t('since', { date: when(row.created_at) })}
                 </p>
                 {row.last && row.last.status !== 'sent' && (
-                  <p className="text-xs break-words text-amber-600 dark:text-amber-400">
+                  <p className="text-xs break-words text-warning">
                     {t(`last.${row.last.status}`)}: {row.last.detail}
                   </p>
                 )}

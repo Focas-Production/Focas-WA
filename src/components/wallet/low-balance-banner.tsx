@@ -64,7 +64,7 @@ export function LowBalanceBanner() {
   };
 
   return (
-    <div className="flex items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-600 lg:px-6 dark:text-amber-400">
+    <div className="flex items-center gap-3 border-b border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning lg:px-6">
       <AlertTriangle className="h-4 w-4 shrink-0" />
       <p className="min-w-0 flex-1">
         {t("message", {
@@ -82,7 +82,7 @@ export function LowBalanceBanner() {
         type="button"
         onClick={dismiss}
         aria-label={t("dismiss")}
-        className="shrink-0 rounded p-0.5 hover:bg-amber-500/20"
+        className="shrink-0 rounded p-0.5 hover:bg-warning/20"
       >
         <X className="h-4 w-4" />
       </button>

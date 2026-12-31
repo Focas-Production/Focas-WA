@@ -34,6 +34,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion';
+import { PageLoading } from '@/components/ui/page-loading';
 import { ChannelBadge, ChannelGlyph, CHANNEL_LABEL } from '@/components/inbox/channel-icon';
 import { useAuth } from '@/hooks/use-auth';
 import type { SocialChannel } from '@/types';
@@ -302,9 +303,7 @@ export function SocialChannelsSettings() {
 
   if (loading) {
     return (
-      <div className="flex justify-center py-16">
-        <Loader2 className="text-primary size-6 animate-spin" />
-      </div>
+      <PageLoading />
     );
   }
 
@@ -315,7 +314,7 @@ export function SocialChannelsSettings() {
         description={t('description')}
         action={
           channels.length > 0 ? (
-            <Badge className="border-emerald-500/30 bg-emerald-500/10 text-[10px] tracking-wide text-emerald-400 uppercase">
+            <Badge className="border-success/30 bg-success/10 text-[10px] tracking-wide text-success uppercase">
               {t('connectedCount', { count: channels.length })}
             </Badge>
           ) : undefined
@@ -398,7 +397,7 @@ export function SocialChannelsSettings() {
               )}
               {t('continueWithFacebook')}
             </Button>
-            {!appId && <p className="text-xs text-amber-400">{t('appIdMissing')}</p>}
+            {!appId && <p className="text-xs text-warning">{t('appIdMissing')}</p>}
 
             {pages.length > 0 && (
               <ul className="border-border divide-border divide-y rounded-md border">
@@ -431,7 +430,7 @@ export function SocialChannelsSettings() {
                               />
                               <span className="text-foreground">Messenger</span>
                               {page.connected.messenger && (
-                                <span className="text-emerald-400">{t('alreadyConnected')}</span>
+                                <span className="text-success">{t('alreadyConnected')}</span>
                               )}
                             </label>
                             {page.instagram ? (
@@ -450,7 +449,7 @@ export function SocialChannelsSettings() {
                                   Instagram{page.instagram.username ? ` @${page.instagram.username}` : ''}
                                 </span>
                                 {page.connected.instagram && (
-                                  <span className="text-emerald-400">{t('alreadyConnected')}</span>
+                                  <span className="text-success">{t('alreadyConnected')}</span>
                                 )}
                               </label>
                             ) : (

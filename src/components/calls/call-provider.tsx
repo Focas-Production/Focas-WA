@@ -583,7 +583,7 @@ function CallWidget({
           <div
             role="region"
             aria-label={t('ongoing')}
-            className="bg-popover text-popover-foreground rounded-xl border border-emerald-500/40 p-4 shadow-lg"
+            className="bg-popover text-popover-foreground rounded-xl border border-success/40 p-4 shadow-lg"
           >
             <p className="truncate text-sm font-semibold">{active.title}</p>
             <p className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-xs tabular-nums">

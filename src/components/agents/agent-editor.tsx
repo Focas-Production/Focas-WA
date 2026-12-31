@@ -188,7 +188,7 @@ export function AgentEditor({ id }: { id: string | null }) {
         >
           <ArrowLeft className="h-4 w-4" />
         </Link>
-        <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">
+        <h1 className="min-w-0 flex-1 truncate text-xl leading-8 font-semibold tracking-tight sm:text-2xl">
           {agent?.name ?? t('newTitle')}
         </h1>
         {agent && (
@@ -205,7 +205,7 @@ export function AgentEditor({ id }: { id: string | null }) {
       </header>
 
       {!aiReady && (
-        <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
+        <p className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">
           {t('aiNotReady')}{' '}
           <Link href="/agents?tab=setup" className="font-medium underline">
             {t('openSetup')}

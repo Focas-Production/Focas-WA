@@ -20,6 +20,9 @@ import {
 import { GatedButton } from '@/components/ui/gated-button';
 import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
+import { PageHeader } from '@/components/ui/page-header';
+import { PageLoading } from '@/components/ui/page-loading';
+import { EmptyState } from '@/components/ui/empty-state';
 import { useCan } from '@/hooks/use-can';
 import { usePagedList } from '@/hooks/use-pagination';
 import type { FormCategory, FormStatus } from '@/lib/forms/definition';
@@ -129,26 +132,26 @@ export default function WhatsAppFlowsPage() {
   );
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold">{t('title')}</h1>
-          <p className="text-muted-foreground mt-1 text-sm">{t('description')}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {canEdit && (
-            <Button variant="outline" onClick={sync} disabled={busy !== null} title={t('syncHint')}>
-              {busy === 'sync' ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-              {t('sync')}
-            </Button>
-          )}
-          {createButton}
-        </div>
-      </header>
+    <div className="space-y-6">
+      <PageHeader
+        title={t('title')}
+        description={t('description')}
+        actions={
+          <>
+            {canEdit && (
+              <Button variant="outline" onClick={sync} disabled={busy !== null} title={t('syncHint')}>
+                {busy === 'sync' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                {t('sync')}
+              </Button>
+            )}
+            {createButton}
+          </>
+        }
+      />
 
       {failed ? (
         <div className="border-border bg-card flex flex-col items-center gap-3 rounded-xl border py-14">
@@ -158,18 +161,14 @@ export default function WhatsAppFlowsPage() {
           </Button>
         </div>
       ) : !rows ? (
-        <div className="flex justify-center py-20">
-          <Loader2 className="text-muted-foreground h-6 w-6 animate-spin" />
-        </div>
+        <PageLoading />
       ) : rows.length === 0 ? (
-        <div className="border-border bg-card/50 flex flex-col items-center rounded-xl border border-dashed px-6 py-16 text-center">
-          <span className="bg-primary-soft text-primary flex h-14 w-14 items-center justify-center rounded-full">
-            <ClipboardList className="h-6 w-6" />
-          </span>
-          <h2 className="mt-4 font-medium">{t('emptyTitle')}</h2>
-          <p className="text-muted-foreground mt-1 mb-5 max-w-md text-sm">{t('emptyDesc')}</p>
-          {createButton}
-        </div>
+        <EmptyState
+          icon={ClipboardList}
+          title={t('emptyTitle')}
+          description={t('emptyDesc')}
+          action={createButton}
+        />
       ) : (
         <>
           <div className="relative w-full sm:w-72">

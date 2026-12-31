@@ -37,15 +37,15 @@ interface MessageBubbleProps {
 function StatusIcon({ status }: { status: Message["status"] }) {
   switch (status) {
     case "sending":
-      return <Clock className="h-3 w-3 text-muted-foreground" />;
+      return <Clock className="h-3 w-3 text-primary-foreground/70" />;
     case "sent":
-      return <Check className="h-3 w-3 text-muted-foreground" />;
+      return <Check className="h-3 w-3 text-primary-foreground/70" />;
     case "delivered":
-      return <CheckCheck className="h-3 w-3 text-muted-foreground" />;
+      return <CheckCheck className="h-3 w-3 text-primary-foreground/60" />;
     case "read":
-      return <CheckCheck className="h-3 w-3 text-blue-400" />;
+      return <CheckCheck strokeWidth={3} className="h-3 w-3 text-primary-foreground" />;
     case "failed":
-      return <XCircle className="h-3 w-3 text-red-400" />;
+      return <XCircle className="h-3 w-3 text-primary-foreground" />;
     default:
       return null;
   }
@@ -324,7 +324,7 @@ export function MessageBubble({
           "relative rounded-2xl px-3 py-2",
           isAgent
             ? "rounded-br-md bg-primary text-primary-foreground"
-            : "rounded-bl-md bg-muted text-foreground",
+            : "rounded-bl-md border border-border bg-card text-card-foreground",
         )}
       >
         {reply && (
@@ -347,7 +347,7 @@ export function MessageBubble({
             <span
               className={cn(
                 "inline-flex items-center gap-0.5 text-[10px] italic",
-                isAgent ? "text-primary-foreground/70" : "text-red-400",
+                isAgent ? "text-primary-foreground/70" : "text-destructive",
               )}
             >
               <Ban className="h-2.5 w-2.5" />
@@ -397,7 +397,7 @@ export function MessageBubble({
       {isAgent && message.status === "failed" && (
         <p
           role="alert"
-          className="mt-1 flex max-w-xs items-start gap-1 text-right text-[11px] leading-snug text-red-400"
+          className="mt-1 flex max-w-xs items-start gap-1 text-right text-[11px] leading-snug text-destructive"
         >
           <XCircle className="mt-px h-3 w-3 shrink-0" />
           <span className="wrap-anywhere">

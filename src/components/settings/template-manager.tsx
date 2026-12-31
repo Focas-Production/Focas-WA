@@ -83,9 +83,9 @@ type HeaderFormat = 'none' | 'text' | 'image' | 'video' | 'document';
 const HEADER_FORMATS: HeaderFormat[] = ['none', 'text', 'image', 'video', 'document'];
 
 const categoryColors: Record<string, string> = {
-  Marketing: 'bg-purple-600/20 text-purple-400 border-purple-600/30',
-  Utility: 'bg-blue-600/20 text-blue-400 border-blue-600/30',
-  Authentication: 'bg-amber-600/20 text-amber-400 border-amber-600/30',
+  Marketing: 'bg-purple-600/20 text-purple-600 dark:text-purple-400 border-purple-600/30',
+  Utility: 'bg-info/20 text-info border-info/30',
+  Authentication: 'bg-warning/20 text-warning border-warning/30',
 };
 
 interface TemplateFormData {
@@ -165,7 +165,7 @@ function CharCount({ value, max }: { value: string; max: number }) {
   return (
     <span
       className={`text-[11px] tabular-nums ${
-        value.length >= max ? 'text-amber-400' : 'text-muted-foreground'
+        value.length >= max ? 'text-warning' : 'text-muted-foreground'
       }`}
     >
       {value.length}/{max}
@@ -750,10 +750,10 @@ export function TemplateManager() {
                         <span
                           className={`text-[10px] uppercase font-medium ${
                             template.quality_score === 'GREEN'
-                              ? 'text-emerald-400'
+                              ? 'text-success'
                               : template.quality_score === 'YELLOW'
-                                ? 'text-yellow-400'
-                                : 'text-red-400'
+                                ? 'text-warning'
+                                : 'text-destructive'
                           }`}
                           title="Meta quality score"
                         >
@@ -770,7 +770,7 @@ export function TemplateManager() {
                       </p>
                     )}
                     {(template.rejection_reason || template.submission_error) && (
-                      <div className="flex items-start gap-1.5 text-xs text-red-400 bg-red-950/20 border border-red-900/40 rounded px-2 py-1.5">
+                      <div className="flex items-start gap-1.5 text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded px-2 py-1.5">
                         <AlertCircle className="size-3.5 mt-0.5 shrink-0" />
                         <span>
                           {template.rejection_reason || template.submission_error}
@@ -830,7 +830,7 @@ export function TemplateManager() {
                           ? t('deleteMetaLocallyTitle')
                           : t('deleteLocallyTitle')
                       }
-                      className="text-muted-foreground hover:text-red-400 hover:bg-red-950/30 h-8 w-8"
+                      className="text-muted-foreground hover:text-destructive/80 hover:bg-destructive/10 h-8 w-8"
                     >
                       {deletingId === template.id ? (
                         <Loader2 className="size-4 animate-spin" />
@@ -1120,7 +1120,7 @@ export function TemplateManager() {
               />
               <div className="flex items-start justify-between gap-3">
                 {bodyError ? (
-                  <p className="flex items-start gap-1 text-[11px] text-red-400">
+                  <p className="flex items-start gap-1 text-[11px] text-destructive">
                     <AlertCircle className="mt-px size-3 shrink-0" />
                     {bodyError}
                   </p>
@@ -1175,7 +1175,7 @@ export function TemplateManager() {
                 className="bg-muted border-border text-foreground placeholder:text-muted-foreground"
               />
               <div className="flex items-start justify-between gap-3">
-                <p className="flex items-start gap-1 text-[11px] text-red-400">
+                <p className="flex items-start gap-1 text-[11px] text-destructive">
                   {footerHasVar && (
                     <>
                       <AlertCircle className="mt-px size-3 shrink-0" />
@@ -1268,7 +1268,7 @@ export function TemplateManager() {
                           variant="ghost"
                           size="icon"
                           onClick={() => removeButton(i)}
-                          className="text-muted-foreground hover:text-red-400 hover:bg-red-950/30 size-7"
+                          className="text-muted-foreground hover:text-destructive/80 hover:bg-destructive/10 size-7"
                         >
                           <X className="size-3.5" />
                         </Button>
@@ -1331,7 +1331,7 @@ export function TemplateManager() {
                               </div>
                             </div>
                             {strayVar && (
-                              <p className="flex items-start gap-1 text-[11px] text-red-400">
+                              <p className="flex items-start gap-1 text-[11px] text-destructive">
                                 <AlertCircle className="mt-px size-3 shrink-0" />
                                 {t('urlVarError')}
                               </p>
@@ -1392,7 +1392,7 @@ export function TemplateManager() {
             </div>
             <TemplatePreview data={previewData} />
             {missingSampleCount > 0 && (
-              <p className="text-[11px] text-amber-400">
+              <p className="text-[11px] text-warning">
                 {t('missingSamples', { count: missingSampleCount })}
               </p>
             )}
@@ -1413,7 +1413,7 @@ export function TemplateManager() {
             <Button
               onClick={handleSubmit}
               disabled={submitting}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground"
+              className="bg-primary hover:bg-primary-hover text-primary-foreground"
             >
               {submitting ? (
                 <>
@@ -1478,7 +1478,7 @@ export function TemplateManager() {
             <Button
               onClick={confirmDelete}
               disabled={deletingId !== null}
-              className="bg-red-600 hover:bg-red-700 text-white"
+              className="bg-destructive hover:bg-destructive/90 text-white"
             >
               {deletingId !== null ? (
                 <>

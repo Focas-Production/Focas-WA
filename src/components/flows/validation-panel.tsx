@@ -30,10 +30,10 @@ export function ValidationPanel() {
   if (issues.length === 0) {
     // Opaque background + emerald accents so the panel stays readable when
     // sticky-positioned over scrolled-behind node cards (a translucent
-    // bg-emerald-500/10 would bleed through ugly).
+    // bg-success/10 would bleed through ugly).
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-emerald-600/50 bg-background p-3 text-sm font-medium text-foreground">
-        <CircleCheck className="h-4 w-4 shrink-0 text-emerald-500" />
+      <div className="flex items-center gap-2 rounded-lg border border-success/50 bg-background p-3 text-sm font-medium text-foreground">
+        <CircleCheck className="h-4 w-4 shrink-0 text-success" />
         {t("noIssues")}
       </div>
     );
@@ -44,14 +44,14 @@ export function ValidationPanel() {
     <div
       className={cn(
         "rounded-lg border bg-background p-3",
-        errors.length > 0 ? "border-red-500/40" : "border-amber-500/40",
+        errors.length > 0 ? "border-destructive/40" : "border-warning/40",
       )}
     >
       <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
         {errors.length > 0 ? (
-          <CircleAlert className="h-4 w-4 text-red-400" />
+          <CircleAlert className="h-4 w-4 text-destructive" />
         ) : (
-          <CircleAlert className="h-4 w-4 text-amber-400" />
+          <CircleAlert className="h-4 w-4 text-warning" />
         )}
         {t("summary", { errorCount: errors.length, warningCount: warnings.length })}
       </div>
@@ -91,7 +91,7 @@ export function IssueLine({
   const step = state.nodes.find((n) => n.node_key === issue.node_key);
   const stepTitle = step && stepLabel(step).title;
   const iconTone =
-    issue.severity === "error" ? "text-red-400" : "text-amber-400";
+    issue.severity === "error" ? "text-destructive" : "text-warning";
   const body = (
     <>
       <CircleAlert className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", iconTone)} />
