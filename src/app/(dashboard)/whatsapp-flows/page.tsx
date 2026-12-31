@@ -19,7 +19,9 @@ import {
 } from '@/components/ui/dialog';
 import { GatedButton } from '@/components/ui/gated-button';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
 import { useCan } from '@/hooks/use-can';
+import { usePagedList } from '@/hooks/use-pagination';
 import type { FormCategory, FormStatus } from '@/lib/forms/definition';
 
 interface Row {
@@ -113,7 +115,8 @@ export default function WhatsAppFlowsPage() {
   };
 
   const q = query.trim().toLowerCase();
-  const shown = (rows ?? []).filter((r) => r.name.toLowerCase().includes(q));
+  const matching = (rows ?? []).filter((r) => r.name.toLowerCase().includes(q));
+  const { shown, pager } = usePagedList('whatsapp-flows', matching, query);
   const createButton = (
     <GatedButton
       canAct={canEdit}
@@ -251,6 +254,7 @@ export default function WhatsAppFlowsPage() {
               ))}
             </ul>
           )}
+          <Pagination {...pager} />
         </>
       )}
 

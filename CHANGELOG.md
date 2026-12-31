@@ -11,6 +11,15 @@ and polish.
 
 ## [Unreleased]
 
+### Pages and rows per page in every long list
+
+- Contacts, tickets, notifications, calls, broadcasts (campaigns, recipients and
+  API sends), rules and their logs, chatbots and their runs, comment
+  automations, sequences, WhatsApp Flows, reply material, templates, quick
+  replies, catalog products, wallet history and webhook logs show one page at a
+  time, with 10, 25, 50 or 100 rows. The choice is remembered per list on the
+  device. No migration needed.
+
 ### Reliable webhooks and API integrations
 
 > **Migration required:** apply `supabase/migrations/070_api_idempotency.sql`,

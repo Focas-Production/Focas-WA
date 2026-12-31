@@ -6,6 +6,8 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Pagination } from "@/components/ui/pagination";
+import { usePagedList } from "@/hooks/use-pagination";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
@@ -44,6 +46,7 @@ function emptyDraft(): DraftState {
 
 export function QuickRepliesManager() {
   const [items, setItems] = useState<QuickReply[]>([]);
+  const { shown, pager } = usePagedList("quick-replies", items);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<DraftState | null>(null);
   const [saving, setSaving] = useState(false);
@@ -146,7 +149,7 @@ export function QuickRepliesManager() {
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {items.map((qr) => (
+          {shown.map((qr) => (
             <li
               key={qr.id}
               className="flex items-start gap-3 rounded-lg border border-border bg-card p-3"
@@ -181,6 +184,7 @@ export function QuickRepliesManager() {
           ))}
         </ul>
       )}
+      <Pagination {...pager} className="mt-4" />
 
       <Dialog open={!!draft} onOpenChange={(o) => !o && setDraft(null)}>
         <DialogContent className="sm:max-w-2xl">

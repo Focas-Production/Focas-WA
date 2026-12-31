@@ -32,7 +32,9 @@ import {
 } from '@/components/ui/dialog';
 import { GatedButton } from '@/components/ui/gated-button';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
 import { useCan } from '@/hooks/use-can';
+import { usePagedList } from '@/hooks/use-pagination';
 import { MAX_IMPORT_BYTES } from '@/lib/flows/transfer';
 import { cn } from '@/lib/utils';
 
@@ -100,7 +102,7 @@ export default function ChatbotsPage() {
     void load();
   }, [load]);
 
-  const shown = useMemo(() => {
+  const matching = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return flows;
     return flows.filter((f) =>
@@ -109,6 +111,7 @@ export default function ChatbotsPage() {
       )
     );
   }, [flows, query]);
+  const { shown, pager } = usePagedList('chatbots', matching, query);
 
   /** Run one create-like request, then open the new chatbot. */
   const create = async (url: string, body: string, fallback: string) => {
@@ -339,13 +342,16 @@ export default function ChatbotsPage() {
           {t('noMatch', { query: query.trim() })}
         </p>
       ) : (
-        <ChatbotList
-          flows={shown}
-          stats={stats}
-          canEdit={canEdit}
-          onDuplicate={(f) => void duplicate(f)}
-          onDelete={(f) => void remove(f)}
-        />
+        <>
+          <ChatbotList
+            flows={shown}
+            stats={stats}
+            canEdit={canEdit}
+            onDuplicate={(f) => void duplicate(f)}
+            onDelete={(f) => void remove(f)}
+          />
+          <Pagination {...pager} />
+        </>
       )}
 
       <Dialog open={name !== null} onOpenChange={(o) => !o && setName(null)}>

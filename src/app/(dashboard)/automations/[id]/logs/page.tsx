@@ -19,6 +19,9 @@ import type {
   AutomationLogStepResult,
 } from "@/types"
 import { Button } from "@/components/ui/button"
+import { Pagination } from "@/components/ui/pagination"
+import { usePagination } from "@/hooks/use-pagination"
+import { PAST_END, pageRange } from "@/lib/pagination"
 import { cn } from "@/lib/utils"
 import { formatRelative } from "@/lib/automations/trigger-meta"
 
@@ -35,8 +38,11 @@ export default function AutomationLogsPage({
   const [logs, setLogs] = useState<AutomationLog[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [openLogId, setOpenLogId] = useState<string | null>(null)
+  const [total, setTotal] = useState(0)
+  const { page, pageSize, setPage, setPageSize } = usePagination("automation-logs")
 
   useEffect(() => {
+    let stale = false
     async function load() {
       try {
         const supabase = createClient()
@@ -48,21 +54,31 @@ export default function AutomationLogsPage({
             .maybeSingle(),
           supabase
             .from("automation_logs")
-            .select("*, contact:contacts(id, name, phone)")
+            .select("*, contact:contacts(id, name, phone)", { count: "exact" })
             .eq("automation_id", id)
             .order("created_at", { ascending: false })
-            .limit(100),
+            .order("id")
+            .range(...pageRange(page, pageSize)),
         ])
+        if (stale) return
+        if (logRes.error?.code === PAST_END && page > 0) {
+          setPage(page - 1)
+          return
+        }
         if (autRes.error) throw autRes.error
         if (logRes.error) throw logRes.error
         setAutomation(autRes.data as Automation | null)
+        setTotal(logRes.count ?? 0)
         setLogs((logRes.data ?? []) as AutomationLog[])
       } catch (err) {
-        setError(err instanceof Error ? err.message : t("loadError"))
+        if (!stale) setError(err instanceof Error ? err.message : t("loadError"))
       }
     }
     load()
-  }, [id])
+    return () => {
+      stale = true
+    }
+  }, [id, page, pageSize, setPage, t])
 
   if (error) {
     return (
@@ -162,6 +178,13 @@ export default function AutomationLogsPage({
           })}
         </ul>
       )}
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        setPage={setPage}
+        setPageSize={setPageSize}
+      />
     </div>
   )
 }

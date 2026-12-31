@@ -45,8 +45,6 @@ import {
   Trash2,
   Loader2,
   Users,
-  ChevronLeft,
-  ChevronRight,
   SlidersHorizontal,
   Filter,
   X,
@@ -60,9 +58,10 @@ import { ImportModal } from '@/components/contacts/import-modal';
 import { CustomFieldsManager } from '@/components/contacts/custom-fields-manager';
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
+import { Pagination } from '@/components/ui/pagination';
+import { usePagination } from '@/hooks/use-pagination';
+import { PAST_END, pageRange } from '@/lib/pagination';
 import { useTranslations } from 'next-intl';
-
-const PAGE_SIZE = 25;
 
 /** Campaign opt-in filter (contacts.allow_campaign, migration 047). */
 type CampaignFilter = 'all' | 'allowed' | 'opted_out';
@@ -81,11 +80,15 @@ export default function ContactsPage() {
   const [contacts, setContacts] = useState<ContactWithTags[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [page, setPage] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
   // Tag filter — contacts shown must have ANY of these tags (OR).
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [campaignFilter, setCampaignFilter] = useState<CampaignFilter>('all');
+  const { page, pageSize, setPage, setPageSize } = usePagination('contacts', [
+    search,
+    selectedTagIds,
+    campaignFilter,
+  ]);
   // Contacts whose campaign flag is being saved — disables the bulk actions.
   const [savingCampaign, setSavingCampaign] = useState<Set<string>>(new Set());
 
@@ -137,8 +140,7 @@ export default function ContactsPage() {
     // act on rows the user can no longer see.
     setSelected(new Set());
 
-    const from = page * PAGE_SIZE;
-    const to = from + PAGE_SIZE - 1;
+    const [from, to] = pageRange(page, pageSize);
     const term = search.trim();
     const allowCampaign =
       campaignFilter === 'all' ? null : campaignFilter === 'allowed';
@@ -154,7 +156,7 @@ export default function ContactsPage() {
       const { data, error } = await supabase.rpc('filter_contacts_by_tags', {
         p_tag_ids: selectedTagIds,
         p_search: term || null,
-        p_limit: PAGE_SIZE,
+        p_limit: pageSize,
         p_offset: from,
         p_allow_campaign: allowCampaign,
       });
@@ -172,6 +174,8 @@ export default function ContactsPage() {
         .from('contacts')
         .select('*', { count: 'exact' })
         .order('created_at', { ascending: false })
+        // Imported contacts share one created_at.
+        .order('id')
         .range(from, to);
 
       if (term) {
@@ -184,6 +188,10 @@ export default function ContactsPage() {
 
       const { data, count: exactCount, error } = await query;
       if (seq !== fetchSeq.current) return; // superseded by a newer fetch
+      if (error?.code === PAST_END && page > 0) {
+        setPage(page - 1);
+        return;
+      }
       if (error) {
         toast.error(t('toastFailedLoad'));
         setLoading(false);
@@ -191,6 +199,12 @@ export default function ContactsPage() {
       }
       contactRows = data ?? [];
       count = exactCount ?? 0;
+    }
+
+    // The last rows of the last page were deleted.
+    if (contactRows.length === 0 && page > 0) {
+      setPage(page - 1);
+      return;
     }
 
     setTotalCount(count);
@@ -224,7 +238,7 @@ export default function ContactsPage() {
 
     setContacts(enriched);
     setLoading(false);
-  }, [supabase, page, search, selectedTagIds, campaignFilter, tagsMap, t]);
+  }, [supabase, page, pageSize, setPage, search, selectedTagIds, campaignFilter, tagsMap, t]);
 
   // Load-once-on-mount-ish data fetches. Each setter inside runs
   // inside an async promise completion (Supabase await), not
@@ -381,12 +395,7 @@ export default function ContactsPage() {
     if (campaignFilter !== 'all') fetchContacts();
   }
 
-  const totalPages = Math.ceil(totalCount / PAGE_SIZE);
-  const hasNext = page < totalPages - 1;
-  const hasPrev = page > 0;
-
-  // Tag filter helpers. Every change resets to page 0 — the result set
-  // shrinks/grows so page N may no longer be valid (mirrors the search box).
+  // Tag filter helpers.
   const allTags = Object.values(tagsMap).sort((a, b) =>
     a.name.localeCompare(b.name)
   );
@@ -399,12 +408,10 @@ export default function ContactsPage() {
         ? prev.filter((id) => id !== tagId)
         : [...prev, tagId]
     );
-    setPage(0);
   }
 
   function clearTagFilters() {
     setSelectedTagIds([]);
-    setPage(0);
   }
 
   return (
@@ -457,12 +464,7 @@ export default function ContactsPage() {
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
             <Input
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                // Reset pagination when the query changes — the result
-                // set shrinks/grows, page N may no longer be valid.
-                setPage(0);
-              }}
+              onChange={(e) => setSearch(e.target.value)}
               placeholder={t('searchPlaceholder')}
               className="pl-8 bg-card border-border text-foreground placeholder:text-muted-foreground"
             />
@@ -553,10 +555,7 @@ export default function ContactsPage() {
               {(['all', 'allowed', 'opted_out'] as const).map((value) => (
                 <DropdownMenuItem
                   key={value}
-                  onClick={() => {
-                    setCampaignFilter(value);
-                    setPage(0);
-                  }}
+                  onClick={() => setCampaignFilter(value)}
                   className="text-popover-foreground focus:bg-muted focus:text-foreground"
                 >
                   <Check
@@ -825,41 +824,14 @@ export default function ContactsPage() {
         </Table>
       </div>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-xs text-muted-foreground">
-            {t('showingPagination', {
-              start: page * PAGE_SIZE + 1,
-              end: Math.min((page + 1) * PAGE_SIZE, totalCount),
-              total: totalCount
-            })}
-          </p>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="icon-sm"
-              disabled={!hasPrev}
-              onClick={() => setPage((p) => p - 1)}
-              className="border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
-            >
-              <ChevronLeft className="size-4" />
-            </Button>
-            <span className="text-xs text-muted-foreground px-2">
-              {t('pageCount', { page: page + 1, total: totalPages })}
-            </span>
-            <Button
-              variant="outline"
-              size="icon-sm"
-              disabled={!hasNext}
-              onClick={() => setPage((p) => p + 1)}
-              className="border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
-            >
-              <ChevronRight className="size-4" />
-            </Button>
-          </div>
-        </div>
-      )}
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        total={totalCount}
+        setPage={setPage}
+        setPageSize={setPageSize}
+        disabled={loading}
+      />
 
       {/* Contact Form Dialog */}
       <ContactForm

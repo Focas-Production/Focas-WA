@@ -4,10 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { usePagedList } from "@/hooks/use-pagination";
 import type { Notification } from "@/types";
 import { Bell, CheckCheck, Loader2, UserPlus, Webhook } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -23,6 +25,7 @@ export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<Notification[] | null>(
     null,
   );
+  const { shown, pager } = usePagedList("notifications", notifications ?? []);
   const [error, setError] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
 
@@ -34,7 +37,7 @@ export default function NotificationsPage() {
       .select("*")
       .eq("account_id", accountId)
       .order("created_at", { ascending: false })
-      .limit(100);
+      .limit(500);
     if (fetchErr) {
       setError(fetchErr.message);
       return;
@@ -203,7 +206,7 @@ export default function NotificationsPage() {
         </div>
       ) : (
         <ul className="space-y-2">
-          {notifications.map((n) => {
+          {shown.map((n) => {
             const Icon = TYPE_ICON[n.type] ?? Bell;
             const isUnread = !n.read_at;
             return (
@@ -266,6 +269,7 @@ export default function NotificationsPage() {
           })}
         </ul>
       )}
+      <Pagination {...pager} />
     </div>
   );
 }

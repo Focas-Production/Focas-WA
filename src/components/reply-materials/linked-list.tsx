@@ -6,6 +6,8 @@ import { ArrowRight, ListOrdered, Loader2, FileText, ShoppingBag, UserPen, Workf
 import { useTranslations } from "next-intl"
 
 import { Button, buttonVariants } from "@/components/ui/button"
+import { Pagination } from "@/components/ui/pagination"
+import { usePagedList } from "@/hooks/use-pagination"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 
@@ -48,9 +50,10 @@ export function LinkedList({ kind, query }: { kind: LinkedKind; query: string })
 
   const q = query.trim().toLowerCase()
   const label = (i: Item) => i.name || i.detail || i.id
-  const shown = (items ?? [])
+  const matching = (items ?? [])
     .filter((i) => !q || `${i.name ?? ""} ${i.detail ?? ""}`.toLowerCase().includes(q))
     .sort((a, b) => label(a).localeCompare(label(b)))
+  const { shown, pager } = usePagedList("reply-materials", matching, query)
 
   return (
     <div className="space-y-4">
@@ -94,6 +97,7 @@ export function LinkedList({ kind, query }: { kind: LinkedKind; query: string })
           ))}
         </ul>
       )}
+      <Pagination {...pager} />
     </div>
   )
 }

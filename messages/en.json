@@ -396,8 +396,6 @@
       "unnamed": "Unnamed",
       "editAction": "Edit",
       "deleteAction": "Delete",
-      "showingPagination": "Showing {start}-{end} of {total}",
-      "pageCount": "Page {page} of {total}",
       "deleteContactTitle": "Delete Contact",
       "deleteContactDesc": "Are you sure you want to delete {name}? This action cannot be undone.",
       "cancel": "Cancel",
@@ -952,7 +950,6 @@
       "allStatuses": "All statuses",
       "allKeys": "All API keys",
       "refresh": "Refresh",
-      "loadMore": "Load more",
       "showMessage": "Show the message",
       "noReason": "No reason given",
       "loadFailed": "Couldn't load API sends. Try refreshing.",
@@ -1016,9 +1013,7 @@
       "reorderTitle": "Reorder rules",
       "reorderDesc": "Drag rules into the order they should run. When a message matches several rules, they all run, top first.",
       "saveOrder": "Save order",
-      "dragHandle": "Move {name}",
-      "showing": "Showing {shown} of {total}",
-      "showingMore": "Showing {shown} of {total}, scroll to load more"
+      "dragHandle": "Move {name}"
     },
     "edit": {
       "loading": "Loading...",
@@ -1422,7 +1417,7 @@
     },
     "logs": {
       "title": "Runs",
-      "description": "The 50 most recent times this chatbot ran. Expand a row to see the engine's per-step log.",
+      "description": "Every time this chatbot ran, newest first. Expand a row to see the engine's per-step log.",
       "emptyState": "No runs yet. Trigger the chatbot from a personal WhatsApp number to see it appear here.",
       "loadError": "Couldn't load runs.",
       "unknownContact": "Unknown contact",
@@ -2448,7 +2443,6 @@
         "title": "Transaction history",
         "empty": "No transactions yet. Template sends and top-ups will appear here.",
         "loadError": "Failed to load transactions",
-        "loadMore": "Load more",
         "colDate": "Date",
         "colDescription": "Description",
         "colAmount": "Amount",
@@ -2628,7 +2622,6 @@
           "pending": "Retrying"
         },
         "refresh": "Refresh",
-        "loadMore": "Load more",
         "loadFailed": "Failed to load the log",
         "empty": "No events match these filters.",
         "test": "Test",
@@ -3186,13 +3179,12 @@
       "gateHits": "{count, plural, =1 {asked to follow once} other {asked to follow # times}}",
       "retryAt": "Next try {time}",
       "openPost": "Open post",
-      "openChat": "Open conversation",
-      "loadMore": "Load more"
+      "openChat": "Open conversation"
     }
   },
   "Calls": {
     "title": "Calls",
-    "pageDesc": "The latest {count} WhatsApp calls with customers.",
+    "pageDesc": "WhatsApp calls with customers, newest first.",
     "empty": "No calls yet",
     "incoming": "Incoming WhatsApp call",
     "ongoing": "Ongoing call",
@@ -3639,11 +3631,7 @@
         "failed": "Last message failed"
       },
       "takeOut": "Take out",
-      "takenOut": "Taken out of the sequence",
-      "pages": "Pages",
-      "pageOf": "Page {page} of {pages}",
-      "previous": "Previous page",
-      "nextPage": "Next page"
+      "takenOut": "Taken out of the sequence"
     }
   },
   "CatalogFields": {
@@ -3801,12 +3789,7 @@
       "contact": "Contact",
       "phone": "Phone",
       "date": "Received",
-      "noName": "Unknown",
-      "pages": "Pages",
-      "total": "{count} {count, plural, =1 {response} other {responses}}",
-      "pageOf": "Page {page} of {pages}",
-      "previous": "Previous page",
-      "nextPage": "Next page"
+      "noName": "Unknown"
     }
   },
   "FailureReasons": {
@@ -3820,5 +3803,15 @@
     "132000": "The number of values does not match the variables in the template.",
     "132001": "This template does not exist in this language, or is not approved yet.",
     "132015": "WhatsApp paused this template because of low quality. Edit it or use another one."
+  },
+  "Pagination": {
+    "label": "Pages",
+    "showing": "Showing {start}-{end} of {total}",
+    "perPage": "Rows per page",
+    "pageOf": "Page {page} of {pages}",
+    "first": "First page",
+    "previous": "Previous page",
+    "next": "Next page",
+    "last": "Last page"
   }
 }

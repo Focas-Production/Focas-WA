@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Columns3, Download, Loader2, Search } from 'lucide-react';
+import { Columns3, Download, Loader2, Search } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { downloadBlob, toCsv } from '@/lib/csv';
 import { answerColumns, type FormScreen } from '@/lib/forms/definition';
 import { cn } from '@/lib/utils';
@@ -48,7 +50,7 @@ export function FormResponses({
   const [query, setQuery] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [page, setPage] = useState(0);
+  const { page, pageSize, setPage, setPageSize } = usePagination('form-responses', [query, from, to]);
   const [data, setData] = useState<Page | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -76,16 +78,13 @@ export function FormResponses({
   };
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setQuery(typed.trim());
-      setPage(0);
-    }, 300);
+    const timer = setTimeout(() => setQuery(typed.trim()), 300);
     return () => clearTimeout(timer);
   }, [typed]);
 
   const url = useCallback(
     (at: number, all = false) => {
-      const p = new URLSearchParams({ page: String(at) });
+      const p = new URLSearchParams({ page: String(at), limit: String(pageSize) });
       if (query) p.set('q', query);
       // Whole days in the reader's own time zone.
       if (from) p.set('from', new Date(`${from}T00:00:00`).toISOString());
@@ -97,7 +96,7 @@ export function FormResponses({
       if (all) p.set('export', '1');
       return `/api/whatsapp-flows/${formId}/responses?${p}`;
     },
-    [formId, query, from, to]
+    [formId, query, from, to, pageSize]
   );
 
   useEffect(() => {
@@ -109,6 +108,10 @@ export function FormResponses({
         if (!res.ok) throw new Error(String(res.status));
         const json = await res.json();
         if (abort.signal.aborted) return;
+        if (json.responses.length === 0 && page > 0) {
+          setPage(page - 1);
+          return;
+        }
         setData(json);
         setFailed(false);
         setLoading(false);
@@ -119,7 +122,7 @@ export function FormResponses({
       }
     })();
     return () => abort.abort();
-  }, [url, page, attempt]);
+  }, [url, page, setPage, attempt]);
 
   const columns = useMemo(
     () => answerColumns(screens, data?.responses.map((r) => r.answers)),
@@ -128,7 +131,6 @@ export function FormResponses({
   const visible = columns.filter((c) => !hidden.includes(c.key));
   const when = (iso: string) =>
     format.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' });
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
 
   const exportCsv = async () => {
     setExporting(true);
@@ -305,34 +307,14 @@ export function FormResponses({
           </table>
         </div>
       )}
-      {data && data.total > 0 && (
-        <nav aria-label={t('pages')} className="flex items-center justify-end gap-2 text-sm">
-          <span className="text-muted-foreground mr-auto">{t('total', { count: data.total })}</span>
-          {pages > 1 && (
-            <>
-              <span className="text-muted-foreground">{t('pageOf', { page: page + 1, pages })}</span>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                disabled={page === 0 || loading}
-                onClick={() => setPage(page - 1)}
-                aria-label={t('previous')}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                disabled={page >= pages - 1 || loading}
-                onClick={() => setPage(page + 1)}
-                aria-label={t('nextPage')}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            </>
-          )}
-        </nav>
-      )}
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        total={data?.total ?? 0}
+        setPage={setPage}
+        setPageSize={setPageSize}
+        disabled={loading}
+      />
     </div>
   );
 }

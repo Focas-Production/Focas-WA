@@ -1,6 +1,6 @@
 "use client"
 
-import { use, useCallback, useEffect, useState } from "react"
+import { use, useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
 import { ArrowLeft, Check, ExternalLink, Loader2, MessageSquare, RefreshCw, X } from "lucide-react"
@@ -13,6 +13,8 @@ import type {
   CommentEventStatus,
 } from "@/lib/comment-automations/types"
 import { Button } from "@/components/ui/button"
+import { Pagination } from "@/components/ui/pagination"
+import { usePagination } from "@/hooks/use-pagination"
 import { PostThumb, StatTile, percent } from "@/components/comment-automations/shared"
 
 const STATUS_CLASS: Record<CommentEventStatus, string> = {
@@ -44,39 +46,47 @@ export default function CommentAutomationActivityPage({ params }: { params: Prom
   const t = useTranslations("CommentAutomations.activity")
   const [rule, setRule] = useState<CommentAutomation | null>(null)
   const [events, setEvents] = useState<CommentAutomationEvent[] | null>(null)
-  const [nextBefore, setNextBefore] = useState<string | null>(null)
+  const [total, setTotal] = useState(0)
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all")
+  const { page, pageSize, setPage, setPageSize } = usePagination("comment-activity", filter)
+  // Only the newest request may fill the table.
+  const request = useRef(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(
-    async (before: string | null) => {
+    async () => {
+      const mine = ++request.current
       setLoading(true)
       setError(null)
       try {
-        const qs = new URLSearchParams()
+        const qs = new URLSearchParams({ page: String(page), limit: String(pageSize) })
         if (filter !== "all") qs.set("status", filter)
-        if (before) qs.set("before", before)
         const [eventsRes, ruleRes] = await Promise.all([
           fetch(`/api/comment-automations/${id}/events?${qs}`),
-          before ? Promise.resolve(null) : fetch(`/api/comment-automations/${id}`),
+          fetch(`/api/comment-automations/${id}`),
         ])
         const body = await eventsRes.json().catch(() => ({}))
+        if (mine !== request.current) return
         if (!eventsRes.ok) throw new Error(body?.error ?? t("loadError"))
-        setEvents((prev) => (before ? [...(prev ?? []), ...body.events] : body.events))
-        setNextBefore(body.next_before ?? null)
-        if (ruleRes?.ok) setRule((await ruleRes.json()).automation)
+        if (body.events.length === 0 && page > 0) {
+          setPage(page - 1)
+          return
+        }
+        setEvents(body.events)
+        setTotal(body.total)
+        if (ruleRes.ok) setRule((await ruleRes.json()).automation)
       } catch (err) {
-        setError(err instanceof Error ? err.message : t("loadError"))
+        if (mine === request.current) setError(err instanceof Error ? err.message : t("loadError"))
       } finally {
-        setLoading(false)
+        if (mine === request.current) setLoading(false)
       }
     },
-    [id, filter, t],
+    [id, filter, page, pageSize, setPage, t],
   )
 
   useEffect(() => {
-    load(null)
+    load()
   }, [load])
 
   const postThumb = (postId: string | null) => rule?.posts.find((p) => p.id === postId)
@@ -97,7 +107,7 @@ export default function CommentAutomationActivityPage({ params }: { params: Prom
             <p className="text-xs text-muted-foreground">{rule?.name ?? "…"}</p>
           </div>
         </div>
-        <Button variant="outline" size="sm" onClick={() => load(null)} disabled={loading}>
+        <Button variant="outline" size="sm" onClick={() => load()} disabled={loading}>
           <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
           {t("refresh")}
         </Button>
@@ -238,14 +248,14 @@ export default function CommentAutomationActivityPage({ params }: { params: Prom
         </div>
       )}
 
-      {nextBefore && (
-        <div className="flex justify-center">
-          <Button variant="outline" size="sm" onClick={() => load(nextBefore)} disabled={loading}>
-            {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {t("loadMore")}
-          </Button>
-        </div>
-      )}
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        setPage={setPage}
+        setPageSize={setPageSize}
+        disabled={loading}
+      />
     </div>
   )
 }

@@ -1,11 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Loader2, UserPlus } from 'lucide-react';
+import { Loader2, UserPlus } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { Pagination } from '@/components/ui/pagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 
@@ -36,11 +38,10 @@ export function SequenceContacts({
   const t = useTranslations('Sequences.contacts');
   const format = useFormatter();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('all');
-  const [page, setPage] = useState(0);
+  const { page, pageSize, setPage, setPageSize } = usePagination('sequence-contacts', filter);
   const [data, setData] = useState<{
     contacts: Enrollment[];
     total: number;
-    page_size: number;
   } | null>(null);
   const [failed, setFailed] = useState(false);
   const [tags, setTags] = useState<{ id: string; name: string }[]>([]);
@@ -50,16 +51,21 @@ export function SequenceContacts({
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`${url}?status=${filter}&page=${page}`, {
+      const res = await fetch(`${url}?status=${filter}&page=${page}&limit=${pageSize}`, {
         cache: 'no-store',
       });
       if (!res.ok) throw new Error(String(res.status));
-      setData(await res.json());
+      const json = await res.json();
+      if (json.contacts.length === 0 && page > 0) {
+        setPage(page - 1);
+        return;
+      }
+      setData(json);
       setFailed(false);
     } catch {
       setFailed(true);
     }
-  }, [url, filter, page]);
+  }, [url, filter, page, pageSize, setPage]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -92,17 +98,13 @@ export function SequenceContacts({
 
   const when = (iso: string) =>
     format.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' });
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <select
           value={filter}
-          onChange={(e) => {
-            setFilter(e.target.value as typeof filter);
-            setPage(0);
-          }}
+          onChange={(e) => setFilter(e.target.value as typeof filter)}
           aria-label={t('filter')}
           className={SELECT}
         >
@@ -201,31 +203,13 @@ export function SequenceContacts({
           ))}
         </ul>
       )}
-      {pages > 1 && (
-        <nav aria-label={t('pages')} className="flex items-center justify-end gap-2 text-sm">
-          <span className="text-muted-foreground">
-            {t('pageOf', { page: page + 1, pages })}
-          </span>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            disabled={page === 0}
-            onClick={() => setPage(page - 1)}
-            aria-label={t('previous')}
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            disabled={page >= pages - 1}
-            onClick={() => setPage(page + 1)}
-            aria-label={t('nextPage')}
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </nav>
-      )}
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        total={data?.total ?? 0}
+        setPage={setPage}
+        setPageSize={setPageSize}
+      />
     </div>
   );
 }

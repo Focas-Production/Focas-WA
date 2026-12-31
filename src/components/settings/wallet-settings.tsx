@@ -5,6 +5,9 @@ import { createClient } from '@/lib/supabase/client';
 import { expireSessionIfInvalid, useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
+import { usePagination } from '@/hooks/use-pagination';
+import { PAST_END, pageRange } from '@/lib/pagination';
 import {
   Dialog,
   DialogContent,
@@ -85,7 +88,6 @@ interface TxFilterable<T> {
   lt(column: string, value: string): T;
 }
 
-const TX_PAGE_SIZE = 25;
 const PRESET_AMOUNTS_RUPEES = [500, 1000, 2000, 5000];
 
 function formatMoney(paise: number, currency: string): string {
@@ -154,8 +156,14 @@ export function WalletSettings() {
   const [usageRefresh, setUsageRefresh] = useState(0);
   const historyRef = useRef<HTMLDivElement>(null);
   const [exportBusy, setExportBusy] = useState(false);
-  const [txHasMore, setTxHasMore] = useState(false);
-  const txOffset = useRef(0);
+  const [txTotal, setTxTotal] = useState(0);
+  const { page, pageSize, setPage, setPageSize } = usePagination('wallet', [
+    txFilter,
+    period,
+    drill,
+  ]);
+  // Only the newest request may fill the history.
+  const txRequest = useRef(0);
 
   const loadWallet = useCallback(async () => {
     try {
@@ -171,32 +179,35 @@ export function WalletSettings() {
   }, []);
 
   const loadTransactions = useCallback(
-    async (reset: boolean) => {
+    async () => {
+      const mine = ++txRequest.current;
       setTxLoading(true);
       try {
         const supabase = createClient();
-        const from = reset ? 0 : txOffset.current;
-        const q = applyTxFilters(
+        const { data, count, error } = await applyTxFilters(
           supabase
             .from('wallet_transactions')
-            .select(TX_COLUMNS)
+            .select(TX_COLUMNS, { count: 'exact' })
             .order('created_at', { ascending: false })
-            .range(from, from + TX_PAGE_SIZE - 1),
+            .order('id')
+            .range(...pageRange(page, pageSize)),
         );
-        const { data, error } = await q;
+        if (mine !== txRequest.current) return;
+        if (error?.code === PAST_END && page > 0) {
+          setPage(page - 1);
+          return;
+        }
         if (error) throw error;
-        const rows = (data ?? []) as WalletTx[];
-        setTransactions((prev) => (reset ? rows : [...prev, ...rows]));
-        txOffset.current = from + rows.length;
-        setTxHasMore(rows.length === TX_PAGE_SIZE);
+        setTransactions((data ?? []) as WalletTx[]);
+        setTxTotal(count ?? 0);
       } catch {
-        toast.error(t('history.loadError'));
+        if (mine === txRequest.current) toast.error(t('history.loadError'));
       } finally {
-        setTxLoading(false);
+        if (mine === txRequest.current) setTxLoading(false);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- applyTxFilters reads exactly these
-    [txFilter, period, drill, t],
+    [txFilter, period, drill, page, pageSize, setPage, t],
   );
 
   /**
@@ -315,12 +326,12 @@ export function WalletSettings() {
   }, [loadWallet]);
 
   useEffect(() => {
-    loadTransactions(true);
+    loadTransactions();
   }, [loadTransactions]);
 
   const refreshAll = useCallback(() => {
     loadWallet();
-    loadTransactions(true);
+    loadTransactions();
     setUsageRefresh((n) => n + 1);
   }, [loadWallet, loadTransactions]);
 
@@ -766,15 +777,15 @@ export function WalletSettings() {
 
         <div className="mt-3 flex items-center gap-2">
           {txLoading && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
-          {!txLoading && txHasMore && (
-            <Button
-              variant="outline"
-              onClick={() => loadTransactions(false)}
-              className="border-border text-muted-foreground"
-            >
-              {t('history.loadMore')}
-            </Button>
-          )}
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={txTotal}
+            setPage={setPage}
+            setPageSize={setPageSize}
+            disabled={txLoading}
+            className="flex-1"
+          />
         </div>
       </div>
 

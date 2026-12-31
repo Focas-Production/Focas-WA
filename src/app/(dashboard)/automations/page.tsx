@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import {
@@ -22,11 +22,13 @@ import {
 
 import { createClient } from "@/lib/supabase/client"
 import { useCan } from "@/hooks/use-can"
+import { usePagedList } from "@/hooks/use-pagination"
 import { useTranslations } from "next-intl"
 import type { Automation, AutomationStepType, KeywordMatchTriggerConfig, RuleFilters } from "@/types"
 import { Button } from "@/components/ui/button"
 import { GatedButton } from "@/components/ui/gated-button"
 import { Input } from "@/components/ui/input"
+import { Pagination } from "@/components/ui/pagination"
 import { Switch } from "@/components/ui/switch"
 import {
   Dialog,
@@ -76,9 +78,6 @@ type RuleTab = "event" | "time"
 
 const isTimeBased = (a: Automation) => a.trigger_type === "time_based"
 
-/** Rows added to the list each time its end scrolls into view. */
-const PAGE_SIZE = 25
-
 export default function AutomationsPage() {
   const router = useRouter()
   const canCreate = useCan("send-messages")
@@ -92,8 +91,6 @@ export default function AutomationsPage() {
   const [deleting, setDeleting] = useState(false)
   const [tab, setTab] = useState<RuleTab>("event")
   const [reordering, setReordering] = useState(false)
-  const [limit, setLimit] = useState(PAGE_SIZE)
-  const endRef = useRef<HTMLParagraphElement>(null)
 
   async function load() {
     try {
@@ -127,20 +124,7 @@ export default function AutomationsPage() {
       )
     })
   }, [automations, query, statusFilter, tab])
-  const shown = visible.slice(0, limit)
-  const hasMore = shown.length < visible.length
-
-  useEffect(() => {
-    const el = endRef.current
-    if (!el || !hasMore) return
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) setLimit((n) => n + PAGE_SIZE)
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-    // `limit`: observe afresh, or a tall screen that still shows the end
-    // after one page would never load the next.
-  }, [hasMore, limit])
+  const { shown, pager } = usePagedList("automations", visible, [query, statusFilter, tab])
 
   async function saveOrder(ids: string[]): Promise<boolean> {
     try {
@@ -296,10 +280,7 @@ export default function AutomationsPage() {
                 type="button"
                 role="tab"
                 aria-selected={tab === k}
-                onClick={() => {
-                  setTab(k)
-                  setLimit(PAGE_SIZE)
-                }}
+                onClick={() => setTab(k)}
                 className={cn(
                   "-mb-px border-b-2 px-3 py-2.5 text-sm font-medium transition-colors sm:px-4",
                   tab === k
@@ -441,11 +422,7 @@ export default function AutomationsPage() {
               </tbody>
             </table>
           </div>
-          {visible.length > PAGE_SIZE && (
-            <p ref={endRef} className="py-2 text-center text-xs text-muted-foreground">
-              {t(hasMore ? "showingMore" : "showing", { shown: shown.length, total: visible.length })}
-            </p>
-          )}
+          <Pagination {...pager} />
         </section>
       )}
 

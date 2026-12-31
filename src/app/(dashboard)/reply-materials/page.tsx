@@ -7,6 +7,7 @@ import { FileText, Library, Loader2, Pencil, Plus, Search, Trash2 } from "lucide
 
 import type { ReplyMaterial, ReplyMaterialKind } from "@/types"
 import { useCan } from "@/hooks/use-can"
+import { usePagedList } from "@/hooks/use-pagination"
 import { MATERIAL_KINDS } from "@/lib/reply-materials/validate"
 import { MaterialDialog } from "@/components/reply-materials/material-dialog"
 import { MaterialMedia, MATERIAL_ICON } from "@/components/reply-materials/material-media"
@@ -22,6 +23,7 @@ import {
 } from "@/components/ui/dialog"
 import { GatedButton } from "@/components/ui/gated-button"
 import { Input } from "@/components/ui/input"
+import { Pagination } from "@/components/ui/pagination"
 import { cn } from "@/lib/utils"
 
 export default function ReplyMaterialsPage() {
@@ -61,6 +63,7 @@ export default function ReplyMaterialsPage() {
         (!q || m.name.toLowerCase().includes(q) || (m.content_text ?? "").toLowerCase().includes(q)),
     )
   }, [materials, kind, query])
+  const { shown, pager } = usePagedList("reply-materials", visible, [kind, query])
 
   async function confirmDelete() {
     if (!pendingDelete) return
@@ -190,7 +193,7 @@ export default function ReplyMaterialsPage() {
         </div>
       ) : (
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {visible.map((m) => (
+          {shown.map((m) => (
             <li key={m.id} className="flex flex-col overflow-hidden rounded-xl border border-border bg-card">
               {m.media_url && m.kind !== "document" && (
                 <div className="border-b border-border bg-muted/40">
@@ -236,6 +239,7 @@ export default function ReplyMaterialsPage() {
           ))}
         </ul>
       )}
+      {!linked && <Pagination {...pager} />}
 
       {editing && (
         <MaterialDialog

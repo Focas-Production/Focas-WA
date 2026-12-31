@@ -2,18 +2,18 @@ import { NextResponse } from 'next/server'
 import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account'
 import { UUID } from '@/lib/forms/store'
 import { notFound } from '@/lib/forms/api'
+import { pageParams } from '@/lib/pagination'
 
-const PAGE_SIZE = 25
 const EXPORT_SIZE = 1000
 
-/** GET ?q&from&to&page[&export=1] — answers, newest first (any member). */
+/** GET ?q&from&to&page&limit[&export=1] — answers, newest first (any member). */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { supabase } = await getCurrentAccount()
     const { id } = await params
     if (!UUID.test(id)) return notFound()
     const query = new URL(request.url).searchParams
-    const size = query.get('export') ? EXPORT_SIZE : PAGE_SIZE
+    const size = query.get('export') ? EXPORT_SIZE : pageParams(query).size
     const page = Math.min(100_000, Math.max(0, Math.floor(Number(query.get('page')) || 0)))
     const when = (key: string) => {
       const at = Date.parse(query.get(key) ?? '')

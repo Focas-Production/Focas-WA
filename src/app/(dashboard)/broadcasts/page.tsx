@@ -16,10 +16,12 @@ import {
 import { Radio, Plus, Loader2 } from 'lucide-react';
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
+import { Pagination } from '@/components/ui/pagination';
 import { getBroadcastStatus } from '@/lib/broadcast-status';
 import { useTranslations } from 'next-intl';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ApiSends } from '@/components/broadcasts/api-sends';
+import { usePagedList } from '@/hooks/use-pagination';
 import { useSenders } from '@/hooks/use-senders';
 
 /**
@@ -67,6 +69,7 @@ export default function BroadcastsPage() {
   const canCreate = useCan('send-messages');
   const { senderOf } = useSenders();
   const [broadcasts, setBroadcasts] = useState<Broadcast[]>([]);
+  const { shown, pager } = usePagedList('broadcasts', broadcasts);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -243,7 +246,7 @@ export default function BroadcastsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {broadcasts.map((broadcast) => {
+                  {shown.map((broadcast) => {
                     const status = getBroadcastStatus(broadcast.status);
                     return (
                       <TableRow
@@ -311,6 +314,7 @@ export default function BroadcastsPage() {
               </Table>
             </div>
           )}
+          <Pagination {...pager} className="mt-4" />
         </TabsContent>
         <TabsContent value="api" className="mt-2">
           <ApiSends />

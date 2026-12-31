@@ -24,6 +24,8 @@ import {
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
+import { usePagedList } from '@/hooks/use-pagination';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -204,6 +206,10 @@ export function TemplateManager() {
     () => filterTemplates(templates, search, categoryFilter),
     [templates, search, categoryFilter],
   );
+  const { shown, pager } = usePagedList('templates', filteredTemplates, [
+    search,
+    categoryFilter,
+  ]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -718,7 +724,7 @@ export function TemplateManager() {
           </p>
         ) : (
         <div className="grid gap-3 xl:grid-cols-2">
-          {filteredTemplates.map((template) => {
+          {shown.map((template) => {
             const statusKey = template.status || 'DRAFT';
             const status = templateStatusConfig[statusKey];
             return (
@@ -839,6 +845,7 @@ export function TemplateManager() {
           })}
         </div>
         )}
+        <Pagination {...pager} />
         </>
       )}
 

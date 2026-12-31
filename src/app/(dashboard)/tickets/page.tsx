@@ -15,7 +15,9 @@ import {
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { usePagedList } from "@/hooks/use-pagination";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { TriageSettingsDialog } from "@/components/tickets/triage-settings-dialog";
@@ -236,6 +238,10 @@ export default function TicketsPage() {
         ),
     [tickets, priorityFilter],
   );
+  const { shown, pager } = usePagedList("tickets", visible, [
+    statusFilter,
+    priorityFilter,
+  ]);
 
   const updateTicket = useCallback(
     async (id: string, patch: Partial<Pick<Ticket, "status" | "priority">>) => {
@@ -365,7 +371,7 @@ export default function TicketsPage() {
         </div>
       ) : (
         <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-          {visible.map((t) => (
+          {shown.map((t) => (
             <div key={t.id} className="space-y-3 p-4">
             <div className="flex flex-col gap-3 md:flex-row md:items-start">
               <div className="min-w-0 flex-1 space-y-1.5">
@@ -487,6 +493,7 @@ export default function TicketsPage() {
           ))}
         </div>
       )}
+      {error ? null : <Pagination {...pager} />}
 
       {accountId ? (
         <TriageSettingsDialog

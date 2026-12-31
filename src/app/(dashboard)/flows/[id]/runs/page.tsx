@@ -20,12 +20,14 @@ import { format, formatDistanceStrict } from "date-fns";
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
+import { Pagination } from "@/components/ui/pagination";
+import { usePagination } from "@/hooks/use-pagination";
 import { cn } from "@/lib/utils";
 
 /**
  * Run history viewer.
  *
- * Lists the 50 most recent runs for a flow, newest first. Each row
+ * Lists the runs of a flow, newest first, page by page. Each row
  * collapses to a one-liner (contact + status + time); expanding shows
  * the full `flow_run_events` timeline for that run — useful for
  * debugging "why didn't my flow advance?" by surfacing the engine's
@@ -107,13 +109,17 @@ export default function FlowRunsPage() {
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [notFound, setNotFound] = useState(false);
+  const [total, setTotal] = useState(0);
+  const { page, pageSize, setPage, setPageSize } = usePagination("flow-runs");
 
   useEffect(() => {
     if (!params.id) return;
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/flows/${params.id}/runs`);
+        const res = await fetch(
+          `/api/flows/${params.id}/runs?page=${page}&limit=${pageSize}`,
+        );
         if (res.status === 404) {
           if (!cancelled) setNotFound(true);
           return;
@@ -123,8 +129,14 @@ export default function FlowRunsPage() {
           flow: { id: string; name: string };
           runs: RunRow[];
           events: EventRow[];
+          total: number;
         };
         if (!cancelled) {
+          if (json.runs.length === 0 && page > 0) {
+            setPage(page - 1);
+            return;
+          }
+          setTotal(json.total);
           setFlow(json.flow);
           setRuns(json.runs ?? []);
           setEvents(json.events ?? []);
@@ -141,7 +153,7 @@ export default function FlowRunsPage() {
     return () => {
       cancelled = true;
     };
-  }, [params.id]);
+  }, [params.id, page, pageSize, setPage]);
 
   function toggle(runId: string) {
     setExpanded((prev) => {
@@ -205,6 +217,14 @@ export default function FlowRunsPage() {
               t={t}
             />
           ))}
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={total}
+            setPage={setPage}
+            setPageSize={setPageSize}
+            className="mt-2"
+          />
         </div>
       )}
     </div>

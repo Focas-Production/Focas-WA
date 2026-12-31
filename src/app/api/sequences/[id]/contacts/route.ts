@@ -1,22 +1,22 @@
 import { NextResponse } from 'next/server'
 import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
+import { PAST_END, pageParams } from '@/lib/pagination'
 import { stopEnrollments } from '@/lib/sequences/engine'
 
 type Params = { params: Promise<{ id: string }> }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const PAGE_SIZE = 25
 const STATUSES = ['active', 'completed', 'stopped']
 
-/** GET ?status=&page= — who is or was in the sequence, newest first. */
+/** GET ?status=&page=&limit= — who is or was in the sequence, newest first. */
 export async function GET(request: Request, { params }: Params) {
   try {
     const { supabase, accountId } = await getCurrentAccount()
     const { id } = await params
     if (!UUID.test(id)) return NextResponse.json({ error: 'Sequence not found' }, { status: 404 })
     const query = new URL(request.url).searchParams
-    const page = Math.min(Math.max(Math.trunc(Number(query.get('page'))) || 0, 0), 100_000)
+    const { range } = pageParams(query)
     const status = query.get('status')
     let list = supabase
       .from('sequence_enrollments')
@@ -30,11 +30,10 @@ export async function GET(request: Request, { params }: Params) {
       .order('id')
       .order('created_at', { referencedTable: 'sequence_sends', ascending: false })
       .limit(1, { referencedTable: 'sequence_sends' })
-      .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
+      .range(...range)
     if (status && STATUSES.includes(status)) list = list.eq('status', status)
     const { data, count, error } = await list
-    // PGRST103: a page past the end.
-    if (error && error.code !== 'PGRST103') {
+    if (error && error.code !== PAST_END) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
     return NextResponse.json({
@@ -44,7 +43,6 @@ export async function GET(request: Request, { params }: Params) {
         last: sequence_sends?.[0] ?? null,
       })),
       total: count ?? 0,
-      page_size: PAGE_SIZE,
     })
   } catch (err) {
     return toErrorResponse(err)

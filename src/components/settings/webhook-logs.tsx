@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
 import {
   Select,
   SelectContent,
@@ -19,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { usePagination } from '@/hooks/use-pagination';
 import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
 import { WEBHOOK_EVENTS } from '@/lib/webhooks/events';
@@ -44,7 +46,6 @@ const ALL = 'all';
 const STATUSES = [ALL, 'delivered', 'failed', 'pending'] as const;
 const RANGES = [1, 7, 30, 365] as const;
 const CUSTOM = 0;
-const PAGE = 25;
 
 /** YYYY-MM-DD of the day `ago` days back, in the viewer's time zone. */
 function day(ago: number): string {
@@ -100,7 +101,11 @@ export function WebhookLogs({
   const [to, setTo] = useState(() => day(0));
   const { mode } = useTheme();
   const [rows, setRows] = useState<Delivery[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
+  const { page, pageSize, setPage, setPageSize } = usePagination(
+    'webhook-logs',
+    [days, from, to, endpointId, event, status]
+  );
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -109,10 +114,13 @@ export function WebhookLogs({
   const details = useRef<HTMLDivElement>(null);
 
   const load = useCallback(
-    async (after?: string) => {
+    async () => {
       const mine = ++request.current;
       setBusy(true);
-      const query = new URLSearchParams({ limit: String(PAGE) });
+      const query = new URLSearchParams({
+        page: String(page),
+        limit: String(pageSize),
+      });
       if (days === CUSTOM) {
         // Picked the wrong way round: still the days between them.
         const [first, last] = from && to && from > to ? [to, from] : [from, to];
@@ -127,7 +135,6 @@ export function WebhookLogs({
       if (endpointId) query.set('endpoint_id', endpointId);
       if (event !== ALL) query.set('event', event);
       if (status !== ALL) query.set('status', status);
-      if (after) query.set('cursor', after);
       try {
         const res = await fetch(`/api/account/webhooks/deliveries?${query}`, {
           cache: 'no-store',
@@ -135,23 +142,25 @@ export function WebhookLogs({
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as {
           deliveries: Delivery[];
-          next_cursor: string | null;
+          total: number;
         };
         if (mine !== request.current) return;
-        setRows((prev) =>
-          after ? [...(prev ?? []), ...data.deliveries] : data.deliveries
-        );
-        setCursor(data.next_cursor);
+        // The rows of this page are gone since.
+        if (data.deliveries.length === 0 && page > 0) {
+          setPage(page - 1);
+          return;
+        }
+        setRows(data.deliveries);
+        setTotal(data.total);
         setFailed(false);
       } catch {
         if (mine !== request.current) return;
-        if (after) toast.error(t('logs.loadFailed'));
-        else setFailed(true);
+        setFailed(true);
       } finally {
         if (mine === request.current) setBusy(false);
       }
     },
-    [days, from, to, endpointId, event, status, t]
+    [days, from, to, endpointId, event, status, page, pageSize, setPage]
   );
 
   useEffect(() => {
@@ -438,18 +447,15 @@ export function WebhookLogs({
                 </tbody>
               </table>
             </div>
-            {cursor && (
-              <div className="border-border border-t p-2 text-center">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void load(cursor)}
-                >
-                  {t('logs.loadMore')}
-                </Button>
-              </div>
-            )}
+            <Pagination
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              setPage={setPage}
+              setPageSize={setPageSize}
+              disabled={busy}
+              className="border-border border-t px-3 py-2"
+            />
           </Card>
 
           {selected && (

@@ -6,10 +6,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Loader2, RefreshCw } from 'lucide-react';
-import { toast } from 'sonner';
 
 import { FailureReason } from '@/components/failure-reason';
 import { Button } from '@/components/ui/button';
+import { Pagination } from '@/components/ui/pagination';
 import {
   Popover,
   PopoverContent,
@@ -30,6 +30,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { usePagination } from '@/hooks/use-pagination';
 import { useSenders } from '@/hooks/use-senders';
 import { getRecipientStatus } from '@/lib/broadcast-status';
 import { cn } from '@/lib/utils';
@@ -59,7 +60,6 @@ const COLUMNS = [
   'sentBy',
   'time',
 ] as const;
-const PAGE = 25;
 
 export function ApiSends() {
   const t = useTranslations('Broadcasts.apiSends');
@@ -69,20 +69,26 @@ export function ApiSends() {
   const [status, setStatus] = useState<string>(ALL);
   const [apiKey, setApiKey] = useState<string>(ALL);
   const [rows, setRows] = useState<ApiSend[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
+  const { page, pageSize, setPage, setPageSize } = usePagination('api-sends', [
+    status,
+    apiKey,
+  ]);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   // Only the newest request may fill the table.
   const request = useRef(0);
 
   const load = useCallback(
-    async (after?: string) => {
+    async () => {
       const mine = ++request.current;
       setBusy(true);
-      const query = new URLSearchParams({ limit: String(PAGE) });
+      const query = new URLSearchParams({
+        page: String(page),
+        limit: String(pageSize),
+      });
       if (status !== ALL) query.set('status', status);
       if (apiKey !== ALL) query.set('api_key_id', apiKey);
-      if (after) query.set('cursor', after);
       try {
         const res = await fetch(`/api/account/api-sends?${query}`, {
           cache: 'no-store',
@@ -90,23 +96,25 @@ export function ApiSends() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as {
           sends: ApiSend[];
-          next_cursor: string | null;
+          total: number;
         };
         if (mine !== request.current) return;
-        setRows((prev) =>
-          after ? [...(prev ?? []), ...data.sends] : data.sends
-        );
-        setCursor(data.next_cursor);
+        // The rows of this page are gone since.
+        if (data.sends.length === 0 && page > 0) {
+          setPage(page - 1);
+          return;
+        }
+        setRows(data.sends);
+        setTotal(data.total);
         setFailed(false);
       } catch {
         if (mine !== request.current) return;
-        if (after) toast.error(t('loadFailed'));
-        else setFailed(true);
+        setFailed(true);
       } finally {
         if (mine === request.current) setBusy(false);
       }
     },
-    [status, apiKey, t]
+    [status, apiKey, page, pageSize, setPage]
   );
 
   useEffect(() => {
@@ -237,19 +245,17 @@ export function ApiSends() {
               })}
             </TableBody>
           </Table>
-          {cursor && (
-            <div className="border-border border-t p-2 text-center">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => void load(cursor)}
-              >
-                {t('loadMore')}
-              </Button>
-            </div>
-          )}
         </div>
+      )}
+      {!failed && (
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          setPage={setPage}
+          setPageSize={setPageSize}
+          disabled={busy}
+        />
       )}
       <p className="text-muted-foreground text-xs">{t('retention')}</p>
     </div>

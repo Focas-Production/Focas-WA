@@ -18,7 +18,9 @@ import {
 } from '@/components/ui/dialog';
 import { GatedButton } from '@/components/ui/gated-button';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
 import { useCan } from '@/hooks/use-can';
+import { usePagedList } from '@/hooks/use-pagination';
 import { SEQUENCE_NAME_MAX } from '@/lib/sequences/validate';
 import { cn } from '@/lib/utils';
 
@@ -93,9 +95,10 @@ export default function SequencesPage() {
     }
   };
 
-  const shown = (rows ?? []).filter((r) =>
+  const matching = (rows ?? []).filter((r) =>
     r.name.toLowerCase().includes(query.trim().toLowerCase())
   );
+  const { shown, pager } = usePagedList('sequences', matching, query);
   const createButton = (
     <GatedButton
       canAct={canEdit}
@@ -208,6 +211,7 @@ export default function SequencesPage() {
               ))}
             </ul>
           )}
+          <Pagination {...pager} />
         </>
       )}
 

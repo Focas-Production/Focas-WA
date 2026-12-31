@@ -18,11 +18,13 @@ import {
 } from "lucide-react"
 
 import { useCan } from "@/hooks/use-can"
+import { usePagedList } from "@/hooks/use-pagination"
 import { cn } from "@/lib/utils"
 import { formatRelative } from "@/lib/automations/trigger-meta"
 import type { CommentAutomation } from "@/lib/comment-automations/types"
 import { Button } from "@/components/ui/button"
 import { GatedButton } from "@/components/ui/gated-button"
+import { Pagination } from "@/components/ui/pagination"
 import { Switch } from "@/components/ui/switch"
 import {
   Dialog,
@@ -46,6 +48,7 @@ export default function CommentAutomationsPage() {
   const router = useRouter()
   const canEdit = useCan("send-messages")
   const [rules, setRules] = useState<CommentAutomation[] | null>(null)
+  const { shown, pager } = usePagedList("comment-automations", rules ?? [])
   const [channels, setChannels] = useState<ChannelSummary[]>([])
   const [error, setError] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<CommentAutomation | null>(null)
@@ -208,7 +211,7 @@ export default function CommentAutomationsPage() {
               </tr>
             </thead>
             <tbody>
-              {rules.map((rule) => {
+              {shown.map((rule) => {
                 const ch = rule.social_channel_id ? channelById.get(rule.social_channel_id) : undefined
                 return (
                   <tr key={rule.id} className="border-b border-border last:border-b-0 hover:bg-muted/40">
@@ -294,6 +297,7 @@ export default function CommentAutomationsPage() {
           </table>
         </div>
       )}
+      <Pagination {...pager} />
 
       <Dialog open={!!pendingDelete} onOpenChange={(v) => !v && setPendingDelete(null)}>
         <DialogContent>

@@ -38,36 +38,32 @@ DECLARE
   n int;
   total int := 0;
 BEGIN
-  -- SKIP LOCKED: rows being sent or resent right now wait for the next run, so
-  -- the two never block each other.
-  WITH old AS (
+  DELETE FROM webhook_deliveries WHERE id IN (
     SELECT id FROM webhook_deliveries
-    WHERE is_test AND created_at < now() - interval '7 days'
-    LIMIT p_limit FOR UPDATE SKIP LOCKED
-  ) DELETE FROM webhook_deliveries d USING old WHERE d.id = old.id;
+    WHERE is_test AND created_at < now() - interval '7 days' LIMIT p_limit);
   GET DIAGNOSTICS n = ROW_COUNT;
   total := total + n;
 
   FOR e IN SELECT id FROM webhook_endpoints LOOP
-    WITH old AS (
+    DELETE FROM webhook_deliveries WHERE id IN (
       SELECT id FROM webhook_deliveries
       WHERE endpoint_id = e AND created_at <= GREATEST(now() - interval '1 year', (
         SELECT created_at FROM webhook_deliveries WHERE endpoint_id = e
         ORDER BY created_at DESC OFFSET 100000 LIMIT 1))
-      LIMIT p_limit FOR UPDATE SKIP LOCKED
-    ) DELETE FROM webhook_deliveries d USING old WHERE d.id = old.id;
+      LIMIT p_limit);
     GET DIAGNOSTICS n = ROW_COUNT;
     total := total + n;
 
-    WITH old AS (
+    -- The status is checked again on the row itself: someone may be resending it.
+    UPDATE webhook_deliveries SET payload = NULL
+    WHERE status <> 'pending' AND payload IS NOT NULL AND id IN (
       SELECT id FROM webhook_deliveries
       WHERE endpoint_id = e AND payload IS NOT NULL AND status <> 'pending'
         AND created_at <= GREATEST(now() - interval '30 days', (
           SELECT created_at FROM webhook_deliveries
           WHERE endpoint_id = e AND payload IS NOT NULL
           ORDER BY created_at DESC OFFSET 20000 LIMIT 1))
-      LIMIT p_limit FOR UPDATE SKIP LOCKED
-    ) UPDATE webhook_deliveries d SET payload = NULL FROM old WHERE d.id = old.id;
+      LIMIT p_limit);
     GET DIAGNOSTICS n = ROW_COUNT;
     total := total + n;
   END LOOP;

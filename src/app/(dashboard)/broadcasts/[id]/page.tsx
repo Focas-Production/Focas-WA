@@ -43,6 +43,8 @@ import {
 } from '@/lib/broadcast-status';
 import { useTranslations } from 'next-intl';
 import { FailureReason } from '@/components/failure-reason';
+import { Pagination } from '@/components/ui/pagination';
+import { usePagedList } from '@/hooks/use-pagination';
 import { useSenders } from '@/hooks/use-senders';
 import { toCsv, downloadBlob } from '@/lib/csv';
 
@@ -221,6 +223,11 @@ export default function BroadcastDetailPage() {
         ? recipients
         : recipients.filter((r) => r.status === statusFilter),
     [recipients, statusFilter],
+  );
+  const { shown, pager } = usePagedList(
+    'broadcast-recipients',
+    filteredRecipients,
+    statusFilter,
   );
 
   function handleExport() {
@@ -719,7 +726,7 @@ export default function BroadcastDetailPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredRecipients.map((recipient) => {
+                {shown.map((recipient) => {
                   const rStatus = getRecipientStatus(recipient.status);
                   return (
                     <TableRow key={recipient.id} className="border-border">
@@ -770,6 +777,7 @@ export default function BroadcastDetailPage() {
             </Table>
           </div>
         )}
+        <Pagination {...pager} className="border-t border-border px-4 py-3" />
       </div>
     </div>
   );

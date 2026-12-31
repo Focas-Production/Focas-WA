@@ -8,6 +8,8 @@ import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
+import { usePagedList } from '@/hooks/use-pagination';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/hooks/use-auth';
 import { formatOrderAmount } from '@/lib/whatsapp/order-products';
@@ -49,6 +51,7 @@ export function CatalogProductsSettings() {
   const t = useTranslations('Settings.catalogProducts');
 
   const [products, setProducts] = useState<ProductRow[]>([]);
+  const { shown, pager } = usePagedList('catalog-products', products);
   const [loading, setLoading] = useState(true);
   // Per-row name drafts; a row is "dirty" when its draft differs from
   // the stored name.
@@ -269,7 +272,7 @@ export function CatalogProductsSettings() {
         </Card>
       ) : (
         <div className="space-y-2">
-          {products.map((row) => {
+          {shown.map((row) => {
             const draft = drafts[row.id] ?? row.name ?? '';
             const dirty = draft.trim() !== (row.name ?? '');
             return (
@@ -354,6 +357,7 @@ export function CatalogProductsSettings() {
           })}
         </div>
       )}
+      <Pagination {...pager} className="mt-4" />
 
       {!canEditSettings && (
         <p className="mt-3 text-xs text-muted-foreground">{t('adminOnlyHint')}</p>
