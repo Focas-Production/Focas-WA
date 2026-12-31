@@ -118,6 +118,16 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
       <Link
         href={item.href}
         aria-current={isActive ? "page" : undefined}
+        onClick={(e) => {
+          // Next ignores a link that only drops the query (`/settings?tab=x`
+          // → `/settings`) on a prerendered page, so go back to the
+          // Settings overview ourselves. New-tab clicks stay native.
+          if (item.href !== "/settings" || pathname !== item.href) return;
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          window.history.replaceState(null, "", item.href);
+          onClose?.();
+        }}
         className={cn(
           // Taller on mobile so fingers can hit the row reliably (≥44px).
           "group flex h-11 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors lg:h-8",
