@@ -3808,5 +3808,17 @@
       "previous": "Previous page",
       "nextPage": "Next page"
     }
+  },
+  "FailureReasons": {
+    "130472": "WhatsApp is not delivering marketing messages to this customer because of its own test.",
+    "131026": "Could not be delivered. This number may not be on WhatsApp, or the app is outdated.",
+    "131042": "There is a problem with the payment method of your WhatsApp Business account. Check it in Meta Business settings.",
+    "131047": "More than 24 hours have passed since the customer last wrote. Send a template instead.",
+    "131049": "WhatsApp limited marketing messages to this customer. Try again in a few days.",
+    "131050": "This customer has stopped marketing messages from your business on WhatsApp.",
+    "131053": "WhatsApp could not process the file. Check its type, size and link.",
+    "132000": "The number of values does not match the variables in the template.",
+    "132001": "This template does not exist in this language, or is not approved yet.",
+    "132015": "WhatsApp paused this template because of low quality. Edit it or use another one."
   }
 }

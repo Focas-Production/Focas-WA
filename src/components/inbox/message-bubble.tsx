@@ -1,5 +1,6 @@
 "use client";
 
+import { FailureReason } from "@/components/failure-reason";
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import type { Message, MessageReaction } from "@/types";
@@ -400,7 +401,11 @@ export function MessageBubble({
         >
           <XCircle className="mt-px h-3 w-3 shrink-0" />
           <span className="wrap-anywhere">
-            {message.error_message || t("failedNoReason")}
+            {message.error_message ? (
+              <FailureReason error={message.error_message} />
+            ) : (
+              t("failedNoReason")
+            )}
           </span>
         </p>
       )}

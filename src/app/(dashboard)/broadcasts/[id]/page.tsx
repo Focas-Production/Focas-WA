@@ -42,6 +42,7 @@ import {
   getRecipientStatus,
 } from '@/lib/broadcast-status';
 import { useTranslations } from 'next-intl';
+import { FailureReason } from '@/components/failure-reason';
 import { useSenders } from '@/hooks/use-senders';
 import { toCsv, downloadBlob } from '@/lib/csv';
 
@@ -741,7 +742,7 @@ export default function BroadcastDetailPage() {
                       <TableCell className="text-xs whitespace-normal">
                         {recipient.error_message ? (
                           <p className="min-w-56 text-red-500">
-                            {recipient.error_message}
+                            <FailureReason error={recipient.error_message} />
                           </p>
                         ) : (
                           '-'

@@ -8,6 +8,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { FailureReason } from '@/components/failure-reason';
 import { Button } from '@/components/ui/button';
 import {
   Popover,
@@ -210,7 +211,11 @@ export function ApiSends() {
                     <TableCell className="text-xs whitespace-normal">
                       {s.status === 'failed' ? (
                         <p className="min-w-56 text-red-500">
-                          {s.error || t('noReason')}
+                          {s.error ? (
+                            <FailureReason error={s.error} />
+                          ) : (
+                            t('noReason')
+                          )}
                         </p>
                       ) : (
                         '-'

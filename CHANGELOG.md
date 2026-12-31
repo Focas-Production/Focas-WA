@@ -28,6 +28,8 @@ and polish.
 - **API sends** in *Broadcasts*: every template message requested through the
   API, with contact, phone, BSUID, template, status, failure reason and the API
   key that sent it. Requests refused before reaching WhatsApp are listed too.
+- Failed messages explain common WhatsApp errors in plain words, in the inbox,
+  API sends and campaigns; hover for WhatsApp's own text.
 - Campaigns show who sent them, and their recipients' BSUID.
 - Webhooks with a `phone` also carry `phone_e164` (`+917305504500`).
 - **Public API:** a phone number must match in full. Before, a contact whose
